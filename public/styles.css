@@ -267,10 +267,13 @@ section {
   min-width: 0;
 }
 .recipe-open {
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
   padding: 0;
   text-align: left;
   color: inherit;
-  display: block;
+  display: flex;
   border-radius: 0;
   width: 100%;
   flex: 1;
@@ -282,6 +285,7 @@ section {
 }
 .card img {
   width: 100%;
+  height: auto;
   aspect-ratio: 1.55;
   object-fit: cover;
   display: block;
@@ -731,5 +735,24 @@ dialog::backdrop {
   }
   h3 {
     break-after: avoid;
+  }
+}
+
+@media (max-width: 600px) {
+  .header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .brand {
+    width: 135px;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 6px;
+  }
+  nav .quiet {
+    grid-column: 1/-1;
+    justify-self: end;
   }
 }

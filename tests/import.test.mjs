@@ -81,3 +81,16 @@ test("all 318 original rows and all category assets are retained", async () => {
     assert.ok(images[r.category], r.category);
   });
 });
+
+import { parseRecognizedText } from "../public/ocr-parser.js";
+test("OCR parsing preserves quantities and requires explicit section headings", () => {
+  const p = parseRecognizedText(
+    "Grandma’s cake\nIngredients:\n1 ½ cups flour\n2 eggs\nDirections:\nMix gently\nBake 20 minutes",
+  );
+  assert.equal(p.ingredients, "1 ½ cups flour\n2 eggs");
+  assert.equal(p.steps, "Mix gently\nBake 20 minutes");
+  const noHeadings = parseRecognizedText("2 eggs\nMix gently");
+  assert.equal(noHeadings.ingredients, "");
+  assert.equal(noHeadings.steps, "");
+  assert.equal(noHeadings.notes, "2 eggs\nMix gently");
+});

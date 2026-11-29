@@ -1,3 +1,4 @@
+import { parseRecognizedText } from "./ocr-parser.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.86.0/+esm";
 import { config } from "./config.js";
 const db = createClient(config.supabaseUrl, config.supabaseKey, {
@@ -364,13 +365,11 @@ function openRecipe(r) {
     (b) =>
       (b.onclick = async () => {
         if (!needMember()) return;
-        const { error } = await db
-          .from("fk_ratings")
-          .upsert({
-            user_id: session.user.id,
-            recipe_id: r.id,
-            stars: Number(b.dataset.rate),
-          });
+        const { error } = await db.from("fk_ratings").upsert({
+          user_id: session.user.id,
+          recipe_id: r.id,
+          stars: Number(b.dataset.rate),
+        });
         if (error) return toast(error.message);
         await loadRatings();
         await loadUser();
@@ -400,7 +399,7 @@ function account() {
     return;
   }
   show(
-    `<h2 id="dialog-title">Welcome to the kitchen</h2><p>Sign in to share recipes, rate favourites, and keep your own lists.</p><form id="auth" class="form"><label>Email<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" required minlength="8" autocomplete="current-password"></label><p id="auth-message" class="error" role="alert"></p><button class="primary" type="submit">Sign in</button><p class="notice">New here? Ask Crystal for your private invitation link to set up your account.</p><button id="reset" class="text-btn" type="button">Forgot password?</button><p class="muted">Crystal needs to add your email to Family Kitchen before you can contribute. If you already use Stream North, use the same email and password.</p></form>`,
+    `<h2 id="dialog-title">Welcome to the kitchen</h2><p>Sign in to share recipes, rate favourites, and keep your own lists.</p><form id="auth" class="form"><label>Email<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><p id="auth-message" class="error" role="alert"></p><button class="primary" type="submit">Sign in</button><p class="notice">New here? Ask Crystal for your private invitation link to set up your account.</p><button id="reset" class="text-btn" type="button">Forgot password?</button><p class="muted">Crystal needs to add your email to Family Kitchen before you can contribute. If you already use Stream North, use the same email and password.</p></form>`,
   );
   $("#auth").onsubmit = async (e) => {
     e.preventDefault();
@@ -548,7 +547,7 @@ function submissionForm(mode) {
       )
       .join(
         "",
-      )}</div>${mode === "url" ? '<form id="import-form" class="form"><label>Recipe URL<input name="url" type="url" required placeholder="https://…"></label><button class="secondary">Pull recipe details</button><p class="muted">We look for recipe data provided by the website. Some sites block imports; you can always fill in the details below.</p></form>' : ""}${mode === "file" ? '<div class="form"><label>Screenshot, image or PDF (up to 10 MB)<input id="upload" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label><p class="notice">Extract the text, then check the quantities and steps before sharing. Original uploads are kept with the recipe. Google Drive archiving needs the one-time connection.</p><button id="extract" class="secondary">Read recipe text</button><label>Extracted text<textarea id="raw-text" rows="6" placeholder="Recognized text appears here for you to review"></textarea></label><p id="file-status" role="status"></p></div>' : ""}<hr><form id="submission" class="form"><label>Title *<input name="title" maxlength="200" required value="${esc(submission.title || "")}"></label><label>Description *<textarea name="description" maxlength="10000" required>${esc(submission.description || "")}</textarea></label><div class="row"><label>Category<select name="category"><option value="Other">Other</option>${categories
+      )}</div>${mode === "url" ? '<form id="import-form" class="form"><label>Recipe URL<input name="url" type="url" required placeholder="https://…"></label><button class="secondary">Pull recipe details</button><p class="muted">We look for recipe data provided by the website. Some sites block imports; you can always fill in the details below.</p></form>' : ""}${mode === "file" ? '<div class="form"><label>Screenshot, image or PDF (up to 10 MB)<input id="upload" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label><p class="notice">Extract the text, then check the quantities and steps before sharing. Original uploads are kept with the recipe. Google Drive archiving needs the one-time connection.</p><button id="extract" class="secondary">Read recipe text</button><label>Extracted text<textarea id="raw-text" rows="6" placeholder="Recognized text appears here for you to review"></textarea></label><button id="use-text" class="secondary">Use reviewed text in recipe</button><p id="file-status" role="status"></p></div>' : ""}<hr><form id="submission" class="form"><label>Title *<input name="title" maxlength="200" required value="${esc(submission.title || "")}"></label><label>Description *<textarea name="description" maxlength="10000" required>${esc(submission.description || "")}</textarea></label><div class="row"><label>Category<select name="category"><option value="Other">Other</option>${categories
       .filter((c) => c !== "Other")
       .map(
         (c) =>
@@ -662,6 +661,24 @@ function submissionForm(mode) {
       b.disabled = false;
     }
   });
+  $("#use-text")?.addEventListener("click", () => {
+    const raw = $("#raw-text").value.trim();
+    if (!raw) return toast("Extract or paste some recipe text first.");
+    const parts = parseRecognizedText(raw),
+      form = $("#submission");
+    for (const field of ["ingredients", "steps", "notes"])
+      if (parts[field]) form.elements[field].value = parts[field];
+    if (!form.elements.description.value)
+      form.elements.description.value =
+        "A family recipe shared from " +
+        (submission.file?.name || "an uploaded file") +
+        ".";
+    toast(
+      parts.ingredients || parts.steps
+        ? "Text placed in the recipe fields. Please check every quantity and step."
+        : "No section headings found. The text is preserved in Family notes for you to organize.",
+    );
+  });
   $("#submission").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#publish");
@@ -727,6 +744,10 @@ function submissionForm(mode) {
         }
       }
     } catch (err) {
+      if (attachment_path)
+        await db.storage
+          .from("family-kitchen-uploads")
+          .remove([attachment_path]);
       $("#submit-message").textContent = err.message;
       b.disabled = false;
     }

@@ -31,11 +31,13 @@ Deno.serve(async (req: Request) => {
   } = await admin.auth.getUser(token);
   if (authError || !user?.email_confirmed_at || !user.email)
     return reply({ error: "Invalid session" }, 401);
-  const { data: member } = await admin
+  const { data: member, error: memberError } = await admin
     .from("fk_members")
     .select("role")
     .eq("email", user.email.toLowerCase())
     .maybeSingle();
+  if (memberError)
+    return reply({ error: "Membership service temporarily unavailable" }, 503);
   if (member?.role !== "admin")
     return reply({ error: "Family Kitchen admin access required" }, 403);
   try {
@@ -76,7 +78,7 @@ Deno.serve(async (req: Request) => {
     return reply({
       link: link.href,
       message:
-        "Share this private, one-use invitation with this family member. It expires after 24 hours.",
+        "Share this private, one-use invitation with this family member. It expires automatically.",
     });
   } catch (e) {
     return reply(

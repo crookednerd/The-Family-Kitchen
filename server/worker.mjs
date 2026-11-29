@@ -4,10 +4,12 @@ import app from "./app.txt";
 import config from "./config.txt";
 import recipes from "./recipes.txt";
 import images from "./images.txt";
+import ocrParser from "./ocr-parser.txt";
 import { importUrl } from "./import.mjs";
 const SB = "https://hgfykglqqqjltwjlznnx.supabase.co",
   KEY = "sb_publishable_sB_kLvVLohFjTmDLWXebsg_WSKX3dKH";
 const staticFiles = {
+  "/ocr-parser.js": ["text/javascript", ocrParser],
   "/": ["text/html; charset=utf-8", html],
   "/index.html": ["text/html; charset=utf-8", html],
   "/styles.css": ["text/css", css],
@@ -46,6 +48,11 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url),
       path = url.pathname;
+    if (path === "/__responsive" && env.PREVIEW === "true")
+      return new Response(
+        '<!doctype html><html><head><title>Family Kitchen responsive checks</title></head><body style="margin:16px;background:#e5d8c5;font:16px sans-serif"><h1>Responsive preview</h1><div style="display:flex;gap:24px;align-items:start"><section><h2>390 px phone</h2><iframe title="Phone preview" src="/" style="width:390px;height:844px;border:1px solid #888"></iframe></section><section><h2>768 px tablet</h2><iframe title="Tablet preview" src="/" style="width:768px;height:1024px;border:1px solid #888"></iframe></section></div></body></html>',
+        { headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
     if (path.startsWith("/api/")) {
       if (req.method !== "POST")
         return json({ error: "Method not allowed" }, 405);
@@ -177,7 +184,10 @@ export default {
     } else return new Response("Not found", { status: 404 });
     response.headers.set("X-Content-Type-Options", "nosniff");
     response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-    response.headers.set("X-Frame-Options", "DENY");
+    response.headers.set(
+      "X-Frame-Options",
+      env.PREVIEW === "true" ? "SAMEORIGIN" : "DENY",
+    );
     response.headers.set(
       "Permissions-Policy",
       "camera=(), microphone=(), geolocation=()",

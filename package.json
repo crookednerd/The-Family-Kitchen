@@ -1,1 +1,16 @@
-{"name":"family-kitchen","private":true,"type":"module","scripts":{"dev":"python3 -m http.server 5173 --directory public","test":"node --test tests/*.test.mjs"},"devDependencies":{}}
+{
+  "name": "family-kitchen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "python3 -m http.server 5173 --directory public",
+    "test": "node --test tests/*.test.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "devDependencies": {},
+  "dependencies": {
+    "@supabase/supabase-js": "2.86.0",
+    "tesseract.js": "6.0.1",
+    "pdfjs-dist": "5.4.449"
+  }
+}
