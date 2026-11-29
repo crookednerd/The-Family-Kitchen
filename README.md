@@ -1,151 +1,37 @@
-# 🌿 The Family Kitchen  
-  
-A private family recipe website built with React — a searchable, filterable collection of 320+ recipes passed down through the family. Designed to be easy to use for everyone, including less tech-savvy family members.  
-  
------  
-  
-## ✨ Features  
-  
-- **320+ real family recipes** parsed from the original Google Drive collection  
-- **Search** by recipe name, family member, or ingredient  
-- **Filter by category** — 29 categories including Soups, Cookies, Poutines, Poultry, Perogy Fillings, Musketeers Collection, and more  
-- **Recipe cards** with hand-drawn SVG illustrations unique to each food category  
-- **Full recipe modal** with ingredients, step-by-step instructions, and notes  
-- **Mobile-first design** — 2-column grid on mobile, scales up to 4 columns on desktop  
-- **Family attribution** — recipes credited to Aunty Caroline, Aunty Donna, Kyra, Erykah, Crystal, Marco, Natylee, and more  
-  
------  
-  
-## 🗂️ Recipe Categories  
-  
-|Category          |Category           |Category             |  
-|------------------|-------------------|---------------------|  
-|Breakfast         |Soups              |Beef                 |  
-|Baking            |Salads             |Pork                 |  
-|Cookies           |Poultry            |Fish & Seafood       |  
-|Squares & Bars    |Pizza              |Sandwiches           |  
-|Cakes & Desserts  |Pasta              |Poutines             |  
-|Pies & Tarts      |Rice Dishes        |Perogy Fillings      |  
-|Sweets            |Dips & Appetizers  |Icings & Fillings    |  
-|Breads & Doughs   |Drinks             |Healthy Options      |  
-|Casseroles        |Sauces & Marinades |Holiday              |  
-|Vegetables & Sides|Canning & Preserves|Musketeers Collection|  
-  
------  
-  
-## 🚀 Getting Started  
-  
-### Prerequisites  
-  
-- [Node.js](https://nodejs.org/) v18+  
-- npm or yarn  
-  
-### Installation  
-  
-```bash  
-# Clone the repo  
-git clone https://github.com/your-username/family-kitchen.git  
-cd family-kitchen  
-  
-# Install dependencies  
-npm install  
-  
-# Start the dev server  
-npm run dev  
-```  
-  
-The app will be running at `http://localhost:5173`.  
-  
-### Build for Production  
-  
-```bash  
-npm run build  
-```  
-  
-Output goes to the `/dist` folder, ready to deploy.  
-  
------  
-  
-## 🛠️ Tech Stack  
-  
-- **React 18** — UI framework  
-- **Vite** — build tool and dev server  
-- **DM Sans** (Google Fonts) — clean, readable sans-serif font  
-- **Inline SVG illustrations** — hand-drawn line art, one per food category  
-- **Pure CSS** — no UI library, all custom styles with CSS variables  
-- No external component dependencies  
-  
------  
-  
-## 📁 Project Structure  
-  
-```  
-family-kitchen/  
-├── src/  
-│   └── family-recipes.jsx   # Main app — all recipes + UI in one file  
-├── public/  
-│   └── index.html  
-├── package.json  
-└── README.md  
-```  
-  
-All 320 recipes and the full UI live in a single `family-recipes.jsx` file. Recipes were parsed from the original `.docx` files exported from Google Drive and compiled into a JavaScript data array.  
-  
------  
-  
-## 📖 Adding New Recipes  
-  
-Find the `RECIPES` array in `family-recipes.jsx` and add a new entry following this structure:  
-  
-```js  
-{  
-  id: 321,                          // next sequential ID  
-  emoji: '🍳',                      // fallback emoji (not displayed)  
-  category: 'Breakfast',            // must match an existing category  
-  title: "Grandma's French Toast",  
-  author: 'Grandma',                // optional  
-  ingredients: [  
-    { amount: '2', name: 'Eggs' },  
-    { amount: '1/4 cup', name: 'Milk' },  
-    { amount: '2 slices', name: 'Thick bread' },  
-  ],  
-  steps: [  
-    'Whisk eggs and milk together in a shallow bowl.',  
-    'Dip bread slices in the egg mixture, coating both sides.',  
-    'Cook in a buttered pan over medium heat until golden, about 2 minutes per side.',  
-  ],  
-}  
-```  
-  
-To add a **new category**, also add entries to `CAT_PALETTES` (background + stroke colour) and `LINE_DRAWINGS` (SVG illustration) in the same file.  
-  
------  
-  
-## 🌐 Deployment  
-  
-This is a standard Vite + React app and can be deployed anywhere static files are hosted:  
-  
-- **Vercel** — connect your GitHub repo, zero config needed  
-- **Netlify** — drag and drop the `/dist` folder or connect via Git  
-- **GitHub Pages** — use the `gh-pages` package or GitHub Actions  
-  
------  
-  
-## 📸 Screenshots  
-  
-> *Add screenshots here once deployed*  
-  
------  
-  
-## 🤝 Contributing (Family Only)  
-  
-This is a private family project. If you’d like to add a recipe:  
-  
-1. Open an issue with the recipe details, or  
-1. Fork the repo, add your recipe to the array, and open a pull request  
-  
------  
-  
-## 📜 License  
-  
-Private — for family use only. Not for public distribution.  
+# The Family Kitchen
+
+A mobile-first family cookbook. Source: https://github.com/crookednerd/The-Family-Kitchen. Cloudflare application: https://family-kitchen.crystal-jepsen.workers.dev (release verification recorded in `docs/HANDOFF.md`).
+
+## Run and verify
+
+- `npm run dev` serves `public/` at http://localhost:5173. URL importing and Drive archiving require the deployed Worker.
+- `npm test` checks structured imports, unsafe URL rejection and exact preservation of the original recipe rows.
+- `tests/permissions.sql` is a transactional hosted-database test: member saves, private-list isolation, rating aggregation, archive queuing, anonymous write denial, and isolation from Stream North. All test rows roll back.
+- There is no application build step. HTML, CSS and JavaScript are served directly. Pinned browser dependencies: Supabase JS 2.86.0, Tesseract.js 6.0.1 and PDF.js 5.4.449, delivered by jsDelivr. Fonts: Lora and Nunito Sans through Google Fonts.
+
+## Architecture
+
+- `public/`: site, optimized category images, logo/favicon, and a static recovery snapshot of the 318 original recipes.
+- `server/worker.mjs`: Cloudflare entrypoint. Text assets are Worker modules; category images are fetched and cached from a pinned GitHub commit. No privileged Supabase key is used in the Worker or browser.
+- `server/import.mjs`: HTTPS-only recipe importer. It validates hosts and public IPv4 resolution, checks every redirect, caps response size, and extracts schema.org Recipe JSON-LD. Imports are reviewed before publishing. Sites without structured recipe data or that block requests require manual entry.
+- Supabase project `hgfykglqqqjltwjlznnx` is shared with Stream North by explicit user approval to stay on the Free tier. Family Kitchen uses only `fk_*` public tables, private `fk_private` helpers, `family-kitchen-uploads` bucket and `fk-invite` Edge Function. Stream North membership, data and auth settings remain unchanged.
+- `supabase/migrations/`: versioned schema. `recipe-source-backup.json` preserves the original spreadsheet rows. Original numeric IDs are retained as text.
+- `supabase/functions/fk-invite/index.ts`: validates the caller's real auth user and Family Kitchen admin membership before generating one-use invitation links. Gateway JWT validation is disabled because the function validates tokens itself. It never sends mail or exposes privileged keys. Invitations bypass the shared project's disabled public registration without changing that setting.
+
+## Access model
+
+Recipes remain publicly readable as on the original site. Only confirmed, invited Family Kitchen members can publish or rate. They cannot edit/delete existing recipes. Each person's stars, named lists, individual votes and archive queue are private. All family members can open original recipe attachments through short-lived signed URLs. Public rating summaries expose only averages and counts. Admin membership uses a protected email allowlist matched against verified auth.users records; user-editable metadata is not used for authorization. Crystal's `crystal.jepsen@gmail.com` account is the initial admin.
+
+Existing Stream North users can use the same credentials if added to Family Kitchen. New relatives receive a Family Kitchen invitation link from Crystal, set a password, and gain no Stream North membership. Add/remove access through **My kitchen → Manage family members**. Invitation links are private credentials; do not log or publish them.
+
+## Recipes and uploads
+
+The source spreadsheet was imported once: https://docs.google.com/spreadsheets/d/1h_bcgd0ZaKj-kH5d3w5aL7AvXleg2Tmfhz1oM64T42c/edit#gid=244820223. It is preserved unchanged; ongoing submissions go to Supabase. It is not a two-way spreadsheet sync. All 318 original titles, quantities, instructions, categories, authors and source/image references are preserved. No original creation dates were available, so those remain null. New recipes have timestamps and drive Newly Added; until then, random recipes are featured under From the recipe box.
+
+Manual submissions require title and description only. URL imports extract source-provided metadata. Images/PDFs are stored privately up to 10 MB; OCR and PDF text extraction run in the browser and require user review. Scanned PDFs are OCR'd page-by-page, limited to 15 pages to avoid exhausting mobile memory. Original files remain recoverable in Supabase. Drive archiving is queued and retryable but requires the one-time deployment documented in `docs/GOOGLE_DRIVE_SETUP.md`.
+
+## Deploy and recover
+
+See `docs/HANDOFF.md` for deployed versions and verification. Worker module names map `public/index.html` to `server/index.txt`, `styles.css` to `styles.txt`, `app.js` to `app.txt`, `config.js` to `config.txt`, `recipes.json` to `recipes.txt`, and `images.json` to `images.txt`. Upload those text modules plus `worker.mjs` and `import.mjs` as multipart modules through Cloudflare's API, main module `worker.mjs`, compatibility date `2026-11-29`. Bind `ASSET_COMMIT` to the exact GitHub commit containing the images. Enable the Worker's workers.dev subdomain. No automatic GitHub deployment is configured; source pushes alone do not update the Worker.
+
+For schema changes use Supabase CLI `migration new`, review the generated SQL, apply to the confirmed project, and run permission checks/advisors. Do not modify `sn_*` tables. Never roll back Family Kitchen by restoring the whole shared database, which could rewind Stream North. Roll back the Cloudflare Worker version for code-only issues. Original source remains at GitHub commit `ef6f0eb1d6718377194ba0e6aa034237d56f65ba`; original images remain under `assets/`, and the uploaded asset ZIP remains available to the user. Database migrations add isolated objects and never remove the spreadsheet or shared Drive files.
