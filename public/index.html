@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#FBF6EC" />
+    <meta
+      name="description"
+      content="A little taste of home. Browse and share our family's favourite recipes."
+    />
+    <title>The Family Kitchen</title>
+    <link rel="icon" href="images/the-family-kitchen-favicon.webp" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Nunito+Sans:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#recipes">Skip to recipes</a>
+    <header class="header">
+      <a class="brand" href="./" aria-label="The Family Kitchen home"
+        ><img
+          src="images/the-family-kitchen-logo.webp"
+          alt="The Family Kitchen, recipes made with love"
+      /></a>
+      <nav aria-label="Main navigation">
+        <a
+          class="quiet"
+          href="https://drive.google.com/drive/folders/1dj6OqNBDYWDfXz5rDysVD5Lu1uHKKs1G"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Family Drive ↗</a
+        ><button id="account" class="secondary">Sign in</button
+        ><button id="add" class="primary">+ Add Submission</button>
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="eyebrow">FROM OUR FAMILY, WITH LOVE</p>
+        <h1>A little taste of home.</h1>
+        <p>The recipes we pass around, come back to, and make our own.</p>
+        <div class="search">
+          <label class="sr" for="search"
+            >Search recipes, ingredients or family members</label
+          ><input
+            id="search"
+            type="search"
+            placeholder="Find a recipe, ingredient, or family member…"
+          /><span aria-hidden="true">⌕</span>
+        </div>
+      </section>
+      <section class="categories" aria-labelledby="categories-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">WHAT'S COOKING?</p>
+            <h2 id="categories-title">Browse by category</h2>
+          </div>
+          <button
+            id="category-toggle"
+            class="text-btn"
+            aria-expanded="false"
+            aria-controls="category-grid"
+          >
+            Show all categories ↓
+          </button>
+        </div>
+        <div id="category-grid" class="category-grid"></div>
+        <div class="category-select">
+          <label for="category">Choose a category</label
+          ><select id="category">
+            <option>All recipes</option>
+          </select>
+        </div>
+      </section>
+      <section id="newly" aria-labelledby="new-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">SOMETHING TO TRY</p>
+            <h2 id="new-title">From the recipe box</h2>
+          </div>
+          <p id="new-note" class="muted">
+            A few family favourites, picked for you.
+          </p>
+        </div>
+        <div id="featured" class="recipe-grid"></div>
+      </section>
+      <section id="recipes" aria-labelledby="recipes-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="recipes-title">All recipes</h2>
+            <p id="count" class="muted" aria-live="polite">
+              Opening the recipe box…
+            </p>
+          </div>
+          <div class="view-tools">
+            <label for="collection" class="sr">Filter by personal list</label
+            ><select id="collection">
+              <option value="all">All recipes</option>
+              <option value="starred">★ Starred recipes</option></select
+            ><button id="lists" class="secondary">My lists</button>
+          </div>
+        </div>
+        <div id="grid" class="recipe-grid"></div>
+        <div id="empty" hidden>
+          <h3>No recipes found</h3>
+          <p>Try another ingredient or category.</p>
+          <button id="clear" class="secondary">Clear filters</button>
+        </div>
+        <button id="more" class="secondary" hidden>Show more recipes</button>
+      </section>
+    </main>
+    <footer>
+      <p class="footer-title">Made to be shared.</p>
+      <p>Our family recipe box · The Family Kitchen</p>
+      <a
+        href="https://drive.google.com/drive/folders/1dj6OqNBDYWDfXz5rDysVD5Lu1uHKKs1G"
+        target="_blank"
+        rel="noopener noreferrer"
+        >Open the family Google Drive ↗</a
+      >
+    </footer>
+    <button id="top" class="top" aria-label="Back to top" hidden>↑</button>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="dialog-top">
+        <button id="close" class="icon" aria-label="Close dialog">✕</button>
+      </div>
+      <div id="dialog-body"></div>
+    </dialog>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,1 @@
+create policy fk_upload_remove_unused on storage.objects for delete to authenticated using(bucket_id='family-kitchen-uploads' and (storage.foldername(name))[1]=(select auth.uid())::text and (select fk_private.member_role()) is not null and not exists(select 1 from public.fk_recipes r where r.attachment_path=name));
