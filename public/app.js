@@ -1051,12 +1051,14 @@ load()
 async function acceptInvite() {
   const url = new URL(location.href);
   const token = url.searchParams.get("invite_token");
+  const inviteType = url.searchParams.get("invite_type")==="magiclink"?"magiclink":"invite";
   if (!token) return;
   url.searchParams.delete("invite_token");
+  url.searchParams.delete("invite_type");
   history.replaceState(null, "", url);
   const { error } = await db.auth.verifyOtp({
     token_hash: token,
-    type: "invite",
+    type: inviteType,
   });
   if (error) {
     toast("Invitation unavailable or expired. Ask Crystal for a new link.");
@@ -1064,6 +1066,7 @@ async function acceptInvite() {
   }
   await loadUser();
   render();
+  if(inviteType==="magiclink"){toast("Signed in to Family Kitchen");return;}
   show(
     '<h2 id="dialog-title">Welcome to Family Kitchen</h2><p>Choose your password to finish setting up your account.</p><form id="set-password" class="form"><label>Password<input type="password" name="password" required minlength="8" autocomplete="new-password"></label><button class="primary">Save password</button></form>',
   );
