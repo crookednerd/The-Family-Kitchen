@@ -875,3 +875,11 @@ dialog .icon{border:2px solid var(--terra);background:var(--cream);border-radius
 .steam-fallback span{position:absolute;left:calc(6% + var(--i)*10.7%);bottom:-20%;width:clamp(14px,5vw,36px);height:90%;border-radius:50%;opacity:0;background:radial-gradient(ellipse at 50% 70%,rgba(250,251,244,.62),rgba(243,247,243,.23) 35%,transparent 68%);filter:blur(11px);transform:rotate(calc((var(--i) - 4)*5deg));animation:wisp-rise 2.85s ease-in-out both;animation-delay:calc(var(--i)*.065s)}
 @keyframes wisp-rise{0%{opacity:0;transform:translateY(35%) translateX(0) scale(.65)}25%{opacity:.5}65%{opacity:.48}100%{opacity:0;transform:translateY(-55%) translateX(calc((var(--i) - 4)*3px)) scale(1.8)}}
 @media(prefers-reduced-motion:reduce){.steam-fallback{display:none!important}}
+
+.recipe-nutrition{border:2px solid #d9c7ab;border-radius:14px;background:#fffcf5;padding:clamp(14px,3vw,24px);margin:24px 0;max-width:100%}
+.recipe-nutrition h3{margin:0 0 10px;font-size:1.17rem}
+.nutrition-calories{font-weight:800;font-size:clamp(1.6rem,4vw,2.2rem);color:var(--olive);margin:12px 0}
+.nutrition-lines{display:grid;gap:4px}
+.nutrition-line{display:flex;justify-content:space-between;gap:15px;padding:8px 0;border-bottom:1px solid #e8dac7;font-size:.94rem}
+.nutrition-line strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.nutrition-note{font-size:.75rem;line-height:1.4;margin:14px 0 0}
