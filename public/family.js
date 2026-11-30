@@ -116,7 +116,7 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
   function openFamily(){
     if(!me()){toast("Sign in to meet the family.");return;}
     show(`<div class="family-directory"><p class="eyebrow">THE PEOPLE BEHIND THE RECIPES</p><h2 id="dialog-title">Meet the family</h2><p class="muted">Favourite foods, food sensitivities and a little friendly kitchen rivalry — visible to signed-in family members only.</p><div class="family-grid">${profiles.filter(hasName).map(card).join("")}</div>${isManager()?'<p><button id="invite-family" class="primary">Invite a family member</button></p>':""}<h3>🏆 Around the family table</h3>${leaderboard()}<p class="muted">Stats come from real submissions, ratings and cooking posts. Nothing is counted until it has been saved.</p></div>`);
-    $("[data-family-profile]").forEach(b=>b.onclick=()=>openProfile(b.dataset.familyProfile));
+    document.querySelectorAll("[data-family-profile]").forEach(b=>b.onclick=()=>openProfile(b.dataset.familyProfile));
     $("#invite-family")?.addEventListener("click",()=>onManageMembers?.());
   }
   function leaderboard(){
