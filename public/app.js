@@ -77,12 +77,14 @@ const safeUrl = (s) => {
   }
 };
 const imageFor = (r) => images[r.category] || images.Other;
+const portraits={"erykah":"https://v3b.fal.media/files/b/0ab47c93/1e5uKtde7CaFunWCeD-X4_IMG_4324%281%29.jpeg","vanessa":"https://v3b.fal.media/files/b/0ab47c93/iT8Zzc1-lmzyM3V1ZfBVP_IMG_4323%281%29.jpeg","crystal":"https://v3b.fal.media/files/b/0ab47c93/D3qVkjsIfqJD2t8pH45gu_IMG_4322%281%29.jpeg","trisha":"https://v3b.fal.media/files/b/0ab47c93/y0BMABPTgQlxBQvIXXB6n_IMG_4321%281%29.jpeg","caroline":"https://v3b.fal.media/files/b/0ab47c94/VcFQl08iV0KGBfBrVTGSg_IMG_4320%281%29.jpeg","donna":"https://v3b.fal.media/files/b/0ab47c94/nGtc9puPrXvRrmkFPRQ47_IMG_4319%281%29.jpeg","lorraine":"https://v3b.fal.media/files/b/0ab47c97/jM48ymCVOmqLfIiKBoH3w_IMG_4318%281%29.jpeg"};
+function portrait(author){if(!member)return "";let k=String(author||"").trim().toLowerCase();if(k==="auntie raine")k="lorraine";return portraits[k]?'<img src="'+esc(portraits[k])+'" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:6px" loading="lazy">':'<span aria-hidden="true">◉ </span>';}
 function card(r) {
   const rating = ratings[r.id],
     starred = saved.some(
       (x) => x.recipe_id === r.id && x.list_name === "Starred",
     );
-  return `<article class="card"><button class="recipe-open" data-open="${esc(r.id)}" aria-label="Read ${esc(r.title)}"><img src="${esc(imageFor(r))}" alt="${esc(r.category)} illustration" loading="lazy" width="400" height="258"><span class="card-content"><span class="card-cat">${esc(r.category)}</span><span class="card-title">${esc(r.title)}</span>${r.author ? `<span class="card-author">From ${esc(r.author)}</span>` : ""}</span></button><div class="card-bottom"><span class="rating-summary">${rating ? `★ ${rating.average} (${rating.votes})` : "☆ Not rated yet"}</span><button class="save" data-star="${esc(r.id)}" aria-pressed="${starred}" aria-label="${starred ? "Unstar" : "Star"} ${esc(r.title)}">${starred ? "★" : "☆"}</button></div></article>`;
+  return `<article class="card"><button class="recipe-open" data-open="${esc(r.id)}" aria-label="Read ${esc(r.title)}"><img src="${esc(imageFor(r))}" alt="${esc(r.category)} illustration" loading="lazy" width="400" height="258"><span class="card-content"><span class="card-cat">${esc(r.category)}</span><span class="card-title">${esc(r.title)}</span>${r.author ? `<span class="card-author">${portrait(r.author)}From ${esc(r.author)}</span>` : ""}</span></button><div class="card-bottom"><span class="rating-summary">${rating ? `★ ${rating.average} (${rating.votes})` : "☆ Not rated yet"}</span><button class="save" data-star="${esc(r.id)}" aria-pressed="${starred}" aria-label="${starred ? "Unstar" : "Star"} ${esc(r.title)}">${starred ? "★" : "☆"}</button></div></article>`;
 }
 function bindCards(root) {
   root
@@ -351,7 +353,7 @@ function openRecipe(r) {
     steps = r.steps?.split("\n").filter((x) => x.trim()) || [],
     url = safeUrl(r.link);
   show(
-    `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(r.category)} illustration"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${r.author ? `<p class="attribution">From ${esc(r.author)}</p>` : ""}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}<div class="actions"><button id="detail-star" class="secondary">${saved.some((s) => s.recipe_id === r.id && s.list_name === "Starred") ? "★ Starred" : "☆ Star recipe"}</button><button id="save-list" class="secondary">Save to a list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div>${[
+    `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(r.category)} illustration"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${r.author ? `<p class="attribution">${portrait(r.author)}From ${esc(r.author)}</p>` : ""}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}<div class="actions"><button id="detail-star" class="secondary">${saved.some((s) => s.recipe_id === r.id && s.list_name === "Starred") ? "★ Starred" : "☆ Star recipe"}</button><button id="save-list" class="secondary">Save to a list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div>${[
       r.servings && "Serves " + r.servings,
       r.prep_time && "Prep: " + r.prep_time,
       r.cook_time && "Cook: " + r.cook_time,
