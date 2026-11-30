@@ -162,7 +162,7 @@ export default {
       response = new Response(req.method === "HEAD" ? null : body, {
         headers: {
           "Content-Type": type,
-          "Cache-Control": "public, max-age=60",
+          "Cache-Control": "no-cache, must-revalidate",
         },
       });
     } else if (/^\/images\/[a-z0-9-]+\.webp$/.test(path)) {
