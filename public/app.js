@@ -166,7 +166,7 @@ function steamRecipeCard(id){
 function bindPhotoFallback(root){root.querySelectorAll("img[data-photo-fallback]").forEach(img=>{img.onerror=()=>{img.onerror=null;img.src=img.dataset.photoFallback;};});}
 
 const nutrition = createNutrition({db,getUserId:()=>session?.user?.id,onSaved:()=>{}});
-const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r),onManageMembers:()=>manageMembers()});
+const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r),onManageMembers:()=>manageMembers(),onBack:()=>close()});
 function portrait(r){if(!member)return "";const p=family.profileById(r.contributor_id);return p?family.avatar(p,"tiny"):"";}
 function authorName(r){return family.displayName(r.contributor_id,r.author||"");}
 function card(r) {
@@ -583,7 +583,7 @@ function openRecipe(r) {
   }
   const expand=document.createElement("button");expand.type="button";expand.className="secondary panel-expand";
   expand.textContent="⛶ Full screen";expand.setAttribute("aria-label","Expand recipe to full screen");
-  expand.onclick=()=>{panelExpanded=!panelExpanded;dialog.classList.toggle("panel-expanded",panelExpanded);expand.textContent=panelExpanded?"↙ Side panel":"⛶ Full view";expand.setAttribute("aria-label",panelExpanded?"Return to side panel":"Open recipe in a centred full view");dialog.scrollTop=0;};
+  expand.onclick=()=>{const scroll=dialog.scrollTop;panelExpanded=!panelExpanded;dialog.close();dialog.classList.toggle("panel-expanded",panelExpanded);if(panelExpanded)dialog.showModal();else dialog.show();dialog.scrollTop=scroll;expand.textContent=panelExpanded?"↙ Side panel":"⛶ Full view";expand.setAttribute("aria-label",panelExpanded?"Return to side panel":"Open recipe in a centred full view");};
   $(".recipe-detail").prepend(expand);
   const quick=$("#quick-attribution");
   if(quick){
@@ -661,7 +661,7 @@ function account({root=true}={}) {
   current = null;
   if (session) {
     show(
-      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="members" class="secondary">Manage family members</button> <button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button></p>' : ""}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="export-recipes" class="secondary">Export recipes</button></p>' : ""}<p><button id="logout" class="secondary">Sign out</button></p>`,
+      `<div class="kitchen-home"><div class="kitchen-intro"><p class="eyebrow">YOUR FAMILY RECIPE BOX</p><h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p>${member ? '<p class="muted">Your stars and personal lists sync when you sign in on another device.</p></div><div class="kitchen-actions"><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button></div>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<div class="kitchen-admin-actions"><h3>Family management</h3><div class="kitchen-actions"><button id="members" class="secondary">Manage family members</button><button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button>' : ""}${(member?.role === "admin" || member?.can_edit_recipes) ? '<button id="export-recipes" class="secondary">Export recipes</button></div></div>' : ""}<div class="kitchen-session"><button id="logout" class="secondary">Sign out</button></div></div>`,
     );
     $("#logout").onclick = async () => {
       await db.auth.signOut();
@@ -709,7 +709,7 @@ function account({root=true}={}) {
       : "Check your email for a password reset link.";
   };
 }
-$("#account").onclick = account;
+$("#account").onclick = () => account({root:true});
 $("#family-nav").onclick = () => {closeAll();family.openFamily();};
 $("#family-all")?.addEventListener("click",family.openFamily);
 function manageLists() {
