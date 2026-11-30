@@ -380,7 +380,7 @@ function openRecipe(r) {
         "",
       )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div><section class="rating-controls"><h3>How did it turn out?</h3><p class="muted">${ratings[r.id] ? `${ratings[r.id].average} out of 5 · ${ratings[r.id].votes} family ratings` : "Be the first to rate this recipe."}</p><div class="stars" role="group" aria-label="Rate this recipe">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" aria-label="Rate ${n} out of 5" aria-pressed="${ownRatings.find((x) => x.recipe_id === r.id)?.stars === n}">${n <= (ownRatings.find((x) => x.recipe_id === r.id)?.stars || 0) ? "★" : "☆"}</button>`).join("")}</div></section></article>`,
   );
-  if(member){const actions=$(".recipe-detail .actions");for(const [label,fn] of [...(member.role==="admin"||member.can_edit_recipes?[["Edit recipe",()=>editRecipe(r)]]:[]),["Revision history",()=>revisionHistory(r)],["Around our table",()=>cookingPosts(r)]]){const b=document.createElement("button");b.className="secondary";b.textContent=label;b.onclick=fn;actions.append(b);}}
+  if(member){$$("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));const actions=$(".recipe-detail .actions");for(const [label,fn] of [...(member.role==="admin"||member.can_edit_recipes?[["Edit recipe",()=>editRecipe(r)]]:[]),["Revision history",()=>revisionHistory(r)],["Around our table",()=>cookingPosts(r)]]){const b=document.createElement("button");b.className="secondary";b.textContent=label;b.onclick=fn;actions.append(b);}}
   $("#print").onclick = () => window.print();
   $("#share").onclick = async () => {
     const u = new URL(location.href);
@@ -546,14 +546,14 @@ async function manageMembers() {
     .order("created_at");
   if (error) return toast(error.message);
   show(
-    `<h2 id="dialog-title">Family Kitchen members</h2><p>Invite family members here without giving them access to Stream North. Existing account holders can use their current login.</p><form id="member-form" class="form"><label>Family member name<input name="display_name" maxlength="200" required></label><label>Family member's email<input name="email" type="email" required></label><button class="primary">Add family member</button></form><div id="invite-result" role="status"></div>${data.map((m) => {const p=family.profileForMember(m);return `<div class="list-row membership"><span class="membership-identity">${p?family.avatar(p,"tiny"):""}<span>${esc(p?.display_name||m.display_name || m.email)} · ${esc(m.role === "admin" ? "Owner" : m.can_edit_recipes ? "Editor" : "Member")}</span></span>${p?`<button data-member-profile="${esc(p.id)}">View profile</button>`:""}${m.role !== "admin" && (member.role==="admin" || !m.can_edit_recipes) ? `<button data-remove-member="${esc(m.email)}">Remove access</button>` : ""}</div>`}).join("")}`,
+    `<h2 id="dialog-title">Family Kitchen members</h2><p>Invite family members here without giving them access to Stream North. Existing account holders can use their current login.</p><form id="member-form" class="form"><label>Family member name<input name="display_name" maxlength="200" required></label><label>Family member's email<input name="email" type="email" required></label><button class="primary">Add family member</button></form><div id="invite-result" role="status"></div>${data.map((m) => {const p=family.profileForMember(m);return `<div class="list-row membership"><span class="membership-identity">${p?family.avatar(p,"tiny"):""}<span>${esc(p?.display_name||m.display_name || m.email)} · ${esc(m.role === "admin" ? "Owner" : m.can_edit_recipes ? "Editor" : "Member")}<small>${esc(family.foodieLabel(p?.id))}</small><small>${esc(m.email)}</small></span></span>${p?`<button data-member-profile="${esc(p.id)}">View profile</button>`:""}${m.role !== "admin" && (member.role==="admin" || !m.can_edit_recipes) ? `<button data-remove-member="${esc(m.email)}">Remove access</button>` : ""}</div>`}).join("")}`,
   );
   $("#member-form").onsubmit = async (e) => {
     e.preventDefault();
     const button = e.target.querySelector("button");
     button.disabled = true;
     const { data, error } = await db.functions.invoke("fk-invite", {
-      body: { email: e.target.email.value.trim().toLowerCase(), display_name: e.target.display_name.value.trim() },
+      body: { email: e.target.elements.namedItem("email").value.trim().toLowerCase(), display_name: e.target.elements.namedItem("display_name").value.trim() },
     });
     button.disabled = false;
     if (error || data?.error) return toast(data?.error || error.message);
@@ -565,8 +565,8 @@ async function manageMembers() {
       toast("Private invitation copied");
     });
   };
-  $("[data-member-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.memberProfile));
-  $("[data-remove-member]").forEach(
+  $$("[data-member-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.memberProfile));
+  $$("[data-remove-member]").forEach(
     (b) =>
       (b.onclick = async () => {
         const { error } = await db
