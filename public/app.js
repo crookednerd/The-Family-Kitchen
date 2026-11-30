@@ -2,6 +2,7 @@ import { parseRecognizedText } from "./ocr-parser.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.86.0/+esm";
 import { config } from "./config.js";
 import { createFamily } from "./family.js";
+import { createNutrition } from "./nutrition.js";
 const db = createClient(config.supabaseUrl, config.supabaseKey, {
   auth: { storageKey: "family-kitchen-auth", detectSessionInUrl: true },
 });
@@ -163,6 +164,7 @@ function steamRecipeCard(id){
 }
 function bindPhotoFallback(root){root.querySelectorAll("img[data-photo-fallback]").forEach(img=>{img.onerror=()=>{img.onerror=null;img.src=img.dataset.photoFallback;};});}
 
+const nutrition = createNutrition({db,getUserId:()=>session?.user?.id,onSaved:()=>{}});
 const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r),onManageMembers:()=>manageMembers()});
 function portrait(r){if(!member)return "";const p=family.profileById(r.contributor_id);return p?family.avatar(p,"tiny"):"";}
 function authorName(r){return family.displayName(r.contributor_id,r.author||"");}
@@ -342,7 +344,7 @@ async function load() {
     .join("");
   picks = [...recipes].sort(() => Math.random() - 0.5).slice(0, 4);
   await loadRatings();
-  await loadUser();
+  await Promise.all([loadUser(),nutrition.load()]);
   render();
   const id = new URLSearchParams(location.search).get("recipe");
   if (id) {
@@ -474,6 +476,7 @@ async function editRecipe(r){
    if(error)throw error;
    recipes=recipes.map(x=>x.id===r.id?data:x);
    await family.load();render();openRecipe(data);toast("Recipe updated");
+   if(r.ingredients!==data.ingredients||r.servings!==data.servings)nutrition.calculate(data).then(()=>toast("Nutrition calculation updated")).catch(e=>console.warn("Nutrition update unavailable:",e.message));
   }catch(err){toast(err.message);button.disabled=false;}
  };
 }
@@ -560,7 +563,7 @@ function openRecipe(r) {
       .map((x) => `<span>${esc(x)} · </span>`)
       .join(
         "",
-      )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
+      )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
     {recipe:true});
   bindPhotoFallback($("#dialog-body"));
   if(member)$("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));
@@ -636,11 +639,24 @@ function openRecipe(r) {
   );
 }
 const $$ = (s) => [...document.querySelectorAll(s)];
+async function backfillNutrition(){
+ if(!family.isManager())return toast("Editor permission required");
+ show('<h2 id="dialog-title">Canadian nutrition backfill</h2><p class="muted">Calculate estimates from the official Health Canada Canadian Nutrient File. Incomplete recipes are flagged instead of guessed. You can continue browsing after this completes.</p><p id="nutrition-progress" role="status">Preparing nutrition estimates…</p><button id="nutrition-stop" class="secondary">Return to My Kitchen</button>');
+ $("#nutrition-stop").onclick=()=>account();
+ const output=$("#nutrition-progress");
+ try{
+  const summary=await nutrition.backfill(recipes,({done,failed,skipped,total})=>{
+   if(output.isConnected)output.textContent="Processed "+done+" of "+total+" · "+skipped+" already current · "+failed+" failed";
+  });
+  if(output.isConnected)output.textContent="Finished: "+summary.done+" processed, "+summary.skipped+" unchanged, "+summary.failed+" failed.";
+  toast("Canadian nutrition backfill finished");
+ }catch(error){if(output.isConnected)output.textContent="Nutrition backfill unavailable: "+error.message;}
+}
 function account() {
   current = null;
   if (session) {
     show(
-      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="members" class="secondary">Manage family members</button></p>' : ""}${member?.role === "admin" ? '<p><button id="export-recipes" class="secondary">Export recipes</button></p>' : ""}<p><button id="logout" class="secondary">Sign out</button></p>`,
+      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="members" class="secondary">Manage family members</button> <button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button></p>' : ""}${member?.role === "admin" ? '<p><button id="export-recipes" class="secondary">Export recipes</button></p>' : ""}<p><button id="logout" class="secondary">Sign out</button></p>`,
     );
     $("#logout").onclick = async () => {
       await db.auth.signOut();
@@ -655,6 +671,7 @@ function account() {
     $("#my-profile")?.addEventListener("click",()=>family.openProfile(family.myId()));
     $("#family-collections")?.addEventListener("click",()=>familyCollections());
     $("#members")?.addEventListener("click", manageMembers);
+    $("#backfill-nutrition")?.addEventListener("click", backfillNutrition);
     return;
   }
   show(
@@ -1002,6 +1019,7 @@ function submissionForm(mode) {
         .single();
       if (error) throw error;
       recipes.unshift(result);
+      nutrition.calculate(result).catch(error=>console.warn("Nutrition calculation unavailable:",error.message));
       await family.load();
       render();
       close();
