@@ -63,7 +63,7 @@ export default {
       const data=await env.FAMILY_PORTRAITS.get(key,"arrayBuffer");
       return data?new Response(data,{headers:{"Content-Type":"image/png","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}}):new Response("Not found",{status:404});
     }
-    if (/^\\/api\\/profile-photo\\/[0-9a-f-]{36}$/.test(path)) {
+    if (/^\/api\/profile-photo\/[0-9a-f-]{36}$/.test(path)) {
       if (req.method !== "GET") return new Response("Method not allowed", {status:405});
       let auth;
       try { auth=await authorize(req); }
@@ -77,7 +77,7 @@ export default {
       const rows=await profile.json();
       const photoPath=rows?.[0]?.photo_path;
       if(!photoPath) return new Response("Not found",{status:404,headers:{"Cache-Control":"no-store"}});
-      if(!/^[0-9a-f-]{36}\\/avatars\\/[0-9a-f-]{36}\\.jpg$/.test(photoPath))
+      if(!/^[0-9a-f-]{36}\/avatars\/[0-9a-f-]{36}\.jpg$/.test(photoPath))
         return new Response("Invalid photo reference",{status:400,headers:{"Cache-Control":"no-store"}});
       const photo=await fetch(
         SB+"/storage/v1/object/authenticated/family-kitchen-uploads/"+photoPath,
