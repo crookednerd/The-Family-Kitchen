@@ -543,7 +543,7 @@ async function madeIt(r){
   }
  };
 }
-async function exportRecipes(){if(member?.role!=="admin")return;let rows=[];for(let i=0;;i+=500){const {data,error}=await db.from("fk_recipes").select("*").order("id").range(i,i+499);if(error)return toast(error.message);rows.push(...data);if(data.length<500)break;}const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="family-kitchen-recipes.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+async function exportRecipes(){if(!family.isManager())return;let rows=[];for(let i=0;;i+=500){const {data,error}=await db.from("fk_recipes").select("*").order("id").range(i,i+499);if(error)return toast(error.message);rows.push(...data);if(data.length<500)break;}const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="family-kitchen-recipes.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 function openRecipe(r) {
   if(!r)return;
@@ -655,7 +655,7 @@ function account() {
   current = null;
   if (session) {
     show(
-      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="members" class="secondary">Manage family members</button> <button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button></p>' : ""}${member?.role === "admin" ? '<p><button id="export-recipes" class="secondary">Export recipes</button></p>' : ""}<p><button id="logout" class="secondary">Sign out</button></p>`,
+      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="members" class="secondary">Manage family members</button> <button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button></p>' : ""}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="export-recipes" class="secondary">Export recipes</button></p>' : ""}<p><button id="logout" class="secondary">Sign out</button></p>`,
     );
     $("#logout").onclick = async () => {
       await db.auth.signOut();
