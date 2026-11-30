@@ -36,7 +36,7 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
   function recipeAuthor(r){
     const p=profileById(r?.contributor_id);
     const name=p?.display_name||r?.author||"";
-    return name?`<span class="attribution-inner">${p?avatar(p,"tiny"):""}<span>From ${esc(name)}</span></span>`:"";
+    return name?`<span class="attribution-inner">${p?`<button type="button" class="attribution-profile" data-family-profile="${esc(p.id)}" aria-label="View ${esc(name)} family profile">${avatar(p,"tiny")}<span>From ${esc(name)}</span></button>`:`<span>From ${esc(name)}</span>`}</span>`:"";
   }
   function countStat(id,key){return Number(stats.find(s=>s.profile_id===id)?.[key]||0);}
   function badges(id){
@@ -88,6 +88,7 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
       isManager()?db.from("fk_profile_emails").select("email,profile_id"):Promise.resolve({data:[]})
     ]);
     if(p.error){toast("Family profiles unavailable: "+p.error.message);return;}
+    for(const result of [r,s,m])if(result.error)console.warn("Family Kitchen private data unavailable",result.error.message);
     profiles=p.data||[];results=r.data||[];stats=s.data||[];myId=m.data||null;
     emailMap=new Map((e.data||[]).map(v=>[v.email.toLowerCase(),v.profile_id]));
     await Promise.all(profiles.map(photoUrl));
@@ -95,7 +96,8 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
     const section=$("#family-section");if(section)section.hidden=false;
     renderHome();onChanged?.();
   }
-  function profileForMember(m){return profileById(emailMap.get(String(m.email||"").toLowerCase()))||profiles.find(p=>p.display_name===m.display_name);}
+  function profileForMember(m){return profileById(emailMap.get(String(m.email||"").toLowerCase()));}
+  function foodieLabel(id){const result=results.find(r=>r.profile_id===id),type=result&&personality[result.personality];return type?type[1]+" "+type[0]:"Foodie quiz not taken";}
   function card(p){
     const result=results.find(r=>r.profile_id===p.id);
     const type=result?personality[result.personality]:null;
@@ -130,17 +132,17 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
     $("#profile-edit")?.addEventListener("click",()=>editProfile(id));
     $("#foodie-start")?.addEventListener("click",()=>takeQuiz());
   }
-  function parseComma(value){return [...new Set(String(value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,30);}
+  function parseLines(value){return [...new Set(String(value||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean))].slice(0,30);}
   async function editProfile(id){
     const p=profileById(id);if(!canEdit(p))return toast("You can only edit your own profile.");
-    const fields=[["bio","A little about me","textarea",500],["favourite_cuisines","Favourite cuisines","text",300],["favourite_dishes","Favourite dishes","text",300],["favourite_flavours","Favourite flavours","text",300],["spice_tolerance","My spice comfort level","text",120],["food_dislikes","Foods I don't enjoy","text",500],["adventurousness","How adventurous am I?","text",120],["food_allergies","Food allergies / foods to avoid (comma separated)","text",600],["food_intolerances","Intolerances or sensitivities (comma separated)","text",600],["allergy_notes","Allergy details / cooking precautions","textarea",800]];
-    show(`<div class="family-editor"><h2 id="dialog-title">Edit ${esc(p.display_name)}'s profile</h2><p class="muted">Changes are visible to signed-in family members. Only you and the owner can update this profile.</p><form id="family-profile-form" class="form"><label>Display name<input name="display_name" maxlength="120" required value="${esc(p.display_name)}"></label><label>Profile photo (JPEG, PNG or WebP; 5 MB max)<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>${fields.map(([k,label,kind,max])=>`<label>${esc(label)}${kind==="textarea"?`<textarea name="${k}" maxlength="${max}" rows="3">${esc(p[k]||"")}</textarea>`:`<input name="${k}" maxlength="${max}" value="${esc(Array.isArray(p[k])?p[k].join(", "):p[k]||"")}">`}</label>`).join("")}<label>Food allergy information<select name="allergy_status"><option value="unknown" ${p.allergy_status==="unknown"?"selected":""}>Not confirmed yet</option><option value="provided" ${p.allergy_status==="provided"?"selected":""}>I've provided my allergy details</option><option value="none_confirmed" ${p.allergy_status==="none_confirmed"?"selected":""}>I confirm no known food allergies</option></select></label><p class="notice">Allergy information is family-provided and should be confirmed before anyone cooks for you.</p><div class="actions"><button class="primary" type="submit">Save profile</button><button id="profile-cancel" class="secondary" type="button">Cancel</button></div><p role="alert" id="profile-error" class="error"></p></form></div>`);
+    const fields=[["bio","A little about me","textarea",500],["favourite_cuisines","Favourite cuisines","text",300],["favourite_dishes","Favourite dishes","text",300],["favourite_flavours","Favourite flavours","text",300],["spice_tolerance","My spice comfort level","text",120],["food_dislikes","Foods I don't enjoy","text",500],["adventurousness","How adventurous am I?","text",120],["food_allergies","Food allergies / foods to avoid (one per line)","textarea",600],["food_intolerances","Intolerances or sensitivities (one per line)","textarea",600],["allergy_notes","Allergy details / cooking precautions","textarea",800]];
+    show(`<div class="family-editor"><h2 id="dialog-title">Edit ${esc(p.display_name)}'s profile</h2><p class="muted">Changes are visible to signed-in family members. Only you and the owner can update this profile.</p><form id="family-profile-form" class="form"><label>Display name<input name="display_name" maxlength="120" required value="${esc(p.display_name)}"></label><label>Profile photo (JPEG, PNG or WebP; 5 MB max)<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>${fields.map(([k,label,kind,max])=>`<label>${esc(label)}${kind==="textarea"?`<textarea name="${k}" maxlength="${max}" rows="3">${esc(Array.isArray(p[k])?p[k].join("\n"):p[k]||"")}</textarea>`:`<input name="${k}" maxlength="${max}" value="${esc(Array.isArray(p[k])?p[k].join(", "):p[k]||"")}">`}</label>`).join("")}<label>Food allergy information<select name="allergy_status"><option value="unknown" ${p.allergy_status==="unknown"?"selected":""}>Not confirmed yet</option><option value="provided" ${p.allergy_status==="provided"?"selected":""}>I've provided my allergy details</option><option value="none_confirmed" ${p.allergy_status==="none_confirmed"?"selected":""}>I confirm no known food allergies</option></select></label><p class="notice">Allergy information is family-provided and should be confirmed before anyone cooks for you.</p><div class="actions"><button class="primary" type="submit">Save profile</button><button id="profile-cancel" class="secondary" type="button">Cancel</button></div><p role="alert" id="profile-error" class="error"></p></form></div>`);
     $("#profile-cancel").onclick=()=>openProfile(id);
     $("#family-profile-form").onsubmit=async e=>{
       e.preventDefault();const submit=e.target.querySelector("button[type=submit]");submit.disabled=true;
       const fd=new FormData(e.target),avatarFile=fd.get("avatar"),changes={};
       for(const [k] of fields)changes[k]=fd.get(k)?.toString().trim()||"";
-      for(const k of ["food_allergies","food_intolerances"])changes[k]=parseComma(changes[k]);
+      for(const k of ["food_allergies","food_intolerances"])changes[k]=parseLines(changes[k]);
       changes.display_name=fd.get("display_name").trim();
       changes.allergy_status=fd.get("allergy_status");
       try{
@@ -185,5 +187,5 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
     }
     draw();
   }
-  return {load,reset,profiles:()=>profiles,profileById,profileForMember,displayName,avatar,recipeAuthor,openFamily,openProfile,editProfile,takeQuiz,isManager,myId:()=>myId};
+  return {load,reset,profiles:()=>profiles,profileById,profileForMember,displayName,foodieLabel,avatar,recipeAuthor,openFamily,openProfile,editProfile,takeQuiz,isManager,myId:()=>myId};
 }
