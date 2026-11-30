@@ -13,6 +13,7 @@ const revision =
   process.env.ASSET_COMMIT ||
   execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const bindings = [{ type: "plain_text", name: "ASSET_COMMIT", text: revision }];
+bindings.push({ type: "kv_namespace", name: "FAMILY_PORTRAITS", namespace_id: "411185cfbf084704bebc28de374dc3e4" });
 if (preview)
   bindings.push({ type: "plain_text", name: "PREVIEW", text: "true" });
 const modules = {
@@ -21,6 +22,7 @@ const modules = {
   "index.txt": ["public/index.html", "text/plain"],
   "styles.txt": ["public/styles.css", "text/plain"],
   "app.txt": ["public/app.js", "text/plain"],
+  "family.txt": ["public/family.js", "text/plain"],
   "config.txt": ["public/config.js", "text/plain"],
   "recipes.txt": ["public/recipes.json", "text/plain"],
   "images.txt": ["public/images.json", "text/plain"],

@@ -1,6 +1,7 @@
 import html from "./index.txt";
 import css from "./styles.txt";
 import app from "./app.txt";
+import family from "./family.txt";
 import config from "./config.txt";
 import recipes from "./recipes.txt";
 import images from "./images.txt";
@@ -14,6 +15,7 @@ const staticFiles = {
   "/index.html": ["text/html; charset=utf-8", html],
   "/styles.css": ["text/css", css],
   "/app.js": ["text/javascript", app],
+  "/family.js": ["text/javascript", family],
   "/config.js": ["text/javascript", config],
   "/recipes.json": ["application/json", recipes],
   "/images.json": ["application/json", images],
@@ -53,6 +55,14 @@ export default {
         '<!doctype html><html><head><title>Family Kitchen responsive checks</title></head><body style="margin:16px;background:#e5d8c5;font:16px sans-serif"><h1>Responsive preview</h1><div style="display:flex;gap:24px;align-items:start"><section><h2>390 px phone</h2><iframe title="Phone preview" src="/" style="width:390px;height:844px;border:1px solid #888"></iframe></section><section><h2>768 px tablet</h2><iframe title="Tablet preview" src="/" style="width:768px;height:1024px;border:1px solid #888"></iframe></section></div></body></html>',
         { headers: { "Content-Type": "text/html; charset=utf-8" } },
       );
+    if (/^\/api\/portrait\/(erykah|vanessa|crystal|trisha|caroline|donna|lorraine)$/.test(path)) {
+      if(req.method!=="GET")return new Response("Method not allowed",{status:405});
+      try {await authorize(req);}catch {return new Response("Access denied",{status:403,headers:{"Cache-Control":"no-store"}});}
+      if(!env.FAMILY_PORTRAITS)return new Response("Portrait storage unavailable",{status:503});
+      const key=path.split("/").at(-1);
+      const data=await env.FAMILY_PORTRAITS.get(key,"arrayBuffer");
+      return data?new Response(data,{headers:{"Content-Type":"image/jpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}}):new Response("Not found",{status:404});
+    }
     if (path.startsWith("/api/")) {
       if (req.method !== "POST")
         return json({ error: "Method not allowed" }, 405);

@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Nunito+Sans:wght@400;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=20261130-2" />
+    <link rel="stylesheet" href="styles.css?v=20261130-family4" />
   </head>
   <body>
     <a class="skip" href="#recipes">Skip to recipes</a>
@@ -33,7 +33,7 @@
           target="_blank"
           rel="noopener noreferrer"
           >Family Drive ↗</a
-        ><button id="account" class="secondary">Sign in</button
+        ><button id="family-nav" class="secondary" hidden>Meet the family</button><button id="account" class="secondary">Sign in</button
         ><button id="add" class="primary">+ Add Submission</button>
       </nav>
     </header>
@@ -75,7 +75,7 @@
           </select>
         </div>
       </section>
-      <section id="newly" aria-labelledby="new-title">
+      <section id="family-section" class="family-section" aria-labelledby="family-title" hidden><div class="section-heading"><div><p class="eyebrow">OUR TABLE</p><h2 id="family-title">Meet the family</h2><p class="muted">Recipes have stories. These are the people behind them.</p></div><button id="family-all" class="secondary">See family profiles & stats</button></div><div id="family-grid" class="family-grid"></div></section><section id="newly" aria-labelledby="new-title">
         <div class="section-heading">
           <div>
             <p class="eyebrow">SOMETHING TO TRY</p>
@@ -130,6 +130,6 @@
       </div>
       <div id="dialog-body"></div>
     </dialog>
-    <script type="module" src="app.js?v=20261130-3"></script>
+    <script type="module" src="app.js?v=20261130-family4"></script>
   </body>
 </html>
