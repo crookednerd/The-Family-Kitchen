@@ -50,6 +50,23 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url),
       path = url.pathname;
+    if(path==="/steam.mp4"){
+      if(req.method!=="GET"&&req.method!=="HEAD")return new Response("Method not allowed",{status:405});
+      const headers={"Content-Type":"video/mp4","Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"};
+      if(!env.FAMILY_PORTRAITS)return new Response("Steam unavailable",{status:503});
+      const key="fk-steam-overlay-v1";
+      const cached=await env.FAMILY_PORTRAITS.get(key,"arrayBuffer");
+      if(cached)return new Response(req.method==="HEAD"?null:cached,{headers});
+      const source="https://v3b.fal.media/files/b/0ab48faa/HlndJHzRww-S_pA488YoC_MQJ3Ynpn.mp4";
+      try{
+        const response=await fetch(source);
+        if(!response.ok)return new Response("Steam video not available",{status:404});
+        const body=await response.arrayBuffer();
+        if(body.byteLength<1000||body.byteLength>12000000)return new Response("Invalid steam asset",{status:502});
+        ctx.waitUntil(env.FAMILY_PORTRAITS.put(key,body));
+        return new Response(req.method==="HEAD"?null:body,{headers});
+      }catch(error){console.warn("Steam asset fallback required");return new Response("Steam video unavailable",{status:503});}
+    }
     if (path === "/__responsive" && env.PREVIEW === "true")
       return new Response(
         '<!doctype html><html><head><title>Family Kitchen responsive checks</title></head><body style="margin:16px;background:#e5d8c5;font:16px sans-serif"><h1>Responsive preview</h1><div style="display:flex;gap:24px;align-items:start"><section><h2>390 px phone</h2><iframe title="Phone preview" src="/" style="width:390px;height:844px;border:1px solid #888"></iframe></section><section><h2>768 px tablet</h2><iframe title="Tablet preview" src="/" style="width:768px;height:1024px;border:1px solid #888"></iframe></section></div></body></html>',
