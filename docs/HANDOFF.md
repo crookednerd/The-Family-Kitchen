@@ -31,3 +31,8 @@ Production Worker deployed successfully with deployment ID `7c47a514dfad4f67ae85
 After production verification, the GitHub Pages root was changed to redirect to Cloudflare, preserving query strings and fragments. The original HTML is also preserved at `legacy/index.html`; the full original source remains recoverable at `ef6f0eb1d6718377194ba0e6aa034237d56f65ba`. Revert the root redirect to that file to return the old URL to the original implementation. Supabase and Drive originals do not need to be deleted to roll back presentation.
 
 The original shared spreadsheet and Drive folder have not been edited. Google Drive archiving still awaits the one-time Apps Script setup. OCR mapping is conservative: recognized Ingredients/Instructions headings populate the corresponding fields; otherwise extracted text stays in family notes for manual organization. Password recovery relies on the existing shared auth mail/redirect configuration and was not tested end-to-end. New-member invitations were tested without changing the shared redirect configuration.
+
+
+## Follow-up repair
+
+Fixed three collection/history event bindings to use querySelectorAll via `$$`. Production upload succeeded for source commit `dd98f67975a2451dac4da090988e9c4f438e4651`, deployment `814becdd83e04fafaa6406387070c417`. No database changes. Signed-in browser and logo visual verification remain pending; earlier access-model descriptions above predate recipe editing.
