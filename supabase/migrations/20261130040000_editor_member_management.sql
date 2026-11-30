@@ -1,0 +1,2 @@
+alter policy fk_members_read on public.fk_members using (email=lower((select auth.jwt())->>'email') or (select fk_private.can_edit_recipes()) or (select fk_private.member_role())='admin');
+alter policy fk_members_remove on public.fk_members using ((select fk_private.member_role())='admin' and role='member' or (select fk_private.can_edit_recipes()) and role='member' and not coalesce(can_edit_recipes,false));
