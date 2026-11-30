@@ -987,7 +987,7 @@ dialog.recipe-side-panel.panel-expanded .dialog-top{max-width:780px;margin:0 aut
   .family-profile .foodie-panel{align-items:flex-start}
   .kitchen-actions{gap:10px}
   .kitchen-actions button{padding:10px 9px}
-  dialog.recipe-side-panel.panel-expanded{inset:2dvh auto!important;width:calc(100vw - 24px);max-width:none;max-height:96dvh;padding-inline:18px;border-radius:18px}
+  dialog.recipe-side-panel.panel-expanded{top:2dvh!important;bottom:auto!important;left:50%!important;right:auto!important;width:calc(100vw - 24px);max-width:none;max-height:96dvh;padding-inline:18px;border-radius:18px}
   dialog.recipe-side-panel.panel-expanded .recipe-hero{aspect-ratio:1.8}
 }
 @media(max-width:400px){
