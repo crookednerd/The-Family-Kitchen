@@ -323,3 +323,36 @@ create policy fk_avatar_private_member_read on storage.objects for select to aut
 using(bucket_id='family-kitchen-uploads' and split_part(name,'/',2)='avatars' and (select fk_private.member_role()) is not null);
 -- Existing bucket upload policy applies to own uid prefix. Prevent overwriting profile image paths.
 -- Drop no existing recipes, roles, or shared-project tables.
+
+-- Safe self lookup; the member-email mapping stays manager-only.
+create or replace function public.fk_my_profile_id()
+returns uuid language sql stable security definer set search_path=''
+as $$ select fk_private.profile_id() $$;
+revoke all on function public.fk_my_profile_id() from public,anon;
+grant execute on function public.fk_my_profile_id() to authenticated;
+
+-- Images are stored privately in the Family Kitchen KV namespace; these are opaque keys.
+update public.fk_profiles p set portrait_key='crystal' from public.fk_profile_emails e
+where e.profile_id=p.id and e.email='crystal.jepsen@gmail.com';
+update public.fk_profiles p set portrait_key='erykah' from public.fk_profile_emails e
+where e.profile_id=p.id and e.email='erykahdesjardins@gmail.com';
+update public.fk_profiles p set portrait_key='vanessa' from public.fk_profile_emails e
+where e.profile_id=p.id and e.email='venomdesjardins@gmail.com';
+update public.fk_profiles p set portrait_key='trisha' from public.fk_profile_emails e
+where e.profile_id=p.id and e.email='foreveryoung.ta@gmail.com';
+update public.fk_profiles p set portrait_key='caroline' from public.fk_profile_emails e
+where e.profile_id=p.id and e.email='carrie.adams293@gmail.com';
+update public.fk_profiles p set portrait_key='donna' from public.fk_profile_emails e
+where e.profile_id=p.id and e.email='donnaanderson6@gmail.com';
+-- A portrait for Lorraine is retained in storage; no ambiguous email is linked automatically.
+
+-- Historical author names remain unchanged. Short names are matched only to reviewed identities.
+update public.fk_recipes r set contributor_id=p.id from public.fk_profiles p
+where r.contributor_id is null and (
+  (lower(btrim(r.author))='crystal' and p.portrait_key='crystal')
+  or (lower(btrim(r.author))='erykah' and p.portrait_key='erykah')
+  or (lower(btrim(r.author))='vanessa' and p.portrait_key='vanessa')
+  or (lower(btrim(r.author))='trisha' and p.portrait_key='trisha')
+  or (lower(btrim(r.author))='caroline' and p.portrait_key='caroline')
+  or (lower(btrim(r.author))='donna' and p.portrait_key='donna')
+);
