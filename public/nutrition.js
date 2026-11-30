@@ -53,8 +53,8 @@ function foodMatch(name,foods){
 async function getJson(url){
  const response=await fetch(url,{headers:{Accept:"application/json"}});
  if(!response.ok)throw Error("Canadian nutrition lookup is unavailable ("+response.status+").");
- const data=await response.json();if(!Array.isArray(data))throw Error("Invalid Canadian nutrition response");
- return data;
+ const data=await response.json();const rows=Array.isArray(data)?data:(data&&typeof data==="object"?[data]:null);if(!rows)throw Error("Invalid Canadian nutrition response");
+ return rows;
 }
 export function createNutrition({db,getUserId,onSaved}){
  const records=new Map(), nutrientCache=new Map(),measureCache=new Map();
