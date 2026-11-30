@@ -83,7 +83,7 @@ function close(){
   panelRecipe=previous.recipe;panelExpanded=previous.expanded;
   dialog.classList.toggle("recipe-side-panel",panelRecipe);
   dialog.classList.toggle("panel-expanded",panelExpanded);
-  if(panelRecipe)dialog.show();else dialog.showModal();
+  if(panelRecipe&&!panelExpanded)dialog.show();else dialog.showModal();
   dialog.scrollTop=previous.scroll;
 }
 document.addEventListener("keydown",event=>{
