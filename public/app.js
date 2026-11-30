@@ -742,43 +742,61 @@ function saveToList(r) {
   );
 }
 async function manageMembers() {
-  const { data, error } = await db
-    .from("fk_members")
-    .select("*")
-    .order("created_at");
-  if (error) return toast(error.message);
-  show(
-    `<h2 id="dialog-title">Family Kitchen members</h2><p>Invite family members here without giving them access to Stream North. Existing account holders can use their current login.</p><form id="member-form" class="form"><label>Family member name<input name="display_name" maxlength="200" required></label><label>Family member's email<input name="email" type="email" required></label><button class="primary">Add family member</button></form><div id="invite-result" role="status"></div>${data.map((m) => {const p=family.profileForMember(m);return `<div class="list-row membership"><span class="membership-identity">${p?family.avatar(p,"tiny"):""}<span>${esc(p?.display_name||m.display_name || m.email)} · ${esc(m.role === "admin" ? "Owner" : m.can_edit_recipes ? "Editor" : "Member")}<small>${esc(family.foodieLabel(p?.id))}</small><small>${esc(m.email)}</small></span></span>${p?`<button data-member-profile="${esc(p.id)}">View profile</button>`:""}${m.role !== "admin" && (member.role==="admin" || !m.can_edit_recipes) ? `<button data-remove-member="${esc(m.email)}">Remove access</button>` : ""}</div>`}).join("")}`,
-  );
-  $("#member-form").onsubmit = async (e) => {
-    e.preventDefault();
-    const button = e.target.querySelector("button");
-    button.disabled = true;
-    const { data, error } = await db.functions.invoke("fk-invite", {
-      body: { email: e.target.elements.namedItem("email").value.trim().toLowerCase(), display_name: e.target.elements.namedItem("display_name").value.trim() },
-    });
-    button.disabled = false;
-    if (error || data?.error) return toast(data?.error || error.message);
-    $("#invite-result").innerHTML = data.link
-      ? `<p class="notice">Share this private, one-use invitation with this family member. Do not post it publicly.</p><label>Invitation link<input id="invite-link" readonly value="${esc(data.link)}" style="width:100%"></label><button id="copy-invite" class="secondary">Copy invitation</button>`
-      : `<p class="notice">${esc(data.message)}</p>`;
-    $("#copy-invite")?.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(data.link);
-      toast("Private invitation copied");
-    });
-  };
-  $$("[data-member-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.memberProfile));
-  $$("[data-remove-member]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const { error } = await db
-          .from("fk_members")
-          .delete()
-          .eq("email", b.dataset.removeMember);
-        if (error) return toast(error.message);
-        manageMembers();
-      }),
-  );
+ if(!family.isManager())return toast("Family editor access required.");
+ const {data,error}=await db.from("fk_members").select("*").order("created_at");
+ if(error)return toast(error.message);
+ const validName=m=>{
+   const profile=family.profileForMember(m);
+   const name=String(m.display_name||profile?.display_name||"").trim();
+   return /^[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]*(?:\s|$)/u.test(name)&&name.toLowerCase()!==m.email.split("@")[0].toLowerCase();
+ };
+ const named=(data||[]).filter(validName).sort((a,b)=>(a.display_name||family.profileForMember(a)?.display_name||"").localeCompare(b.display_name||family.profileForMember(b)?.display_name||""));
+ const pending=(data||[]).filter(m=>!validName(m)).sort((a,b)=>a.email.localeCompare(b.email));
+ const memberRow=m=>{
+   const profile=family.profileForMember(m);
+   const name=validName(m)?m.display_name||profile?.display_name:m.email.split("@")[0];
+   const role=m.role==="admin"?"Owner":m.can_edit_recipes?"Editor":"Member";
+   return '<article class="member-row"><div class="membership-identity">'+(profile?family.avatar(profile,"tiny"):'<span class="family-avatar placeholder tiny">?</span>')+'<div class="member-name"><strong>'+esc(name)+'</strong><small>'+esc(m.email)+'</small><small>'+esc(family.foodieLabel(profile?.id))+'</small></div></div><div class="member-controls">'+(m.role==="admin"?'<span class="member-owner">Owner · protected</span>':'<label class="role-label">Access<select data-member-role="'+esc(m.email)+'" aria-label="Change access for '+esc(name)+'"><option value="member" '+(!m.can_edit_recipes?"selected":"")+'>Member</option><option value="editor" '+(m.can_edit_recipes?"selected":"")+'>Editor</option></select></label><button class="secondary" data-invite-member="'+esc(m.email)+'">Send magic link</button><button class="secondary" data-remove-member="'+esc(m.email)+'">Remove access</button>')+(profile?'<button class="secondary" data-member-profile="'+esc(profile.id)+'">View profile</button>':"")+'</div></article>';
+ };
+ show('<h2 id="dialog-title">Manage family</h2><p class="muted">Editors can invite members, change access and manage family profiles. Owner access is protected.</p><form id="member-form" class="form member-invite"><label>Member email<input name="email" type="email" required autocomplete="off"></label><label>Name (optional)<input name="display_name" maxlength="120" placeholder="They can fill this out later"></label><button type="submit" class="primary">Add member & generate link</button></form><div id="invite-result" role="status" aria-live="polite"></div><div class="member-list">'+named.map(memberRow).join("")+'</div><details class="pending-members"><summary>Profiles awaiting setup ('+pending.length+')</summary><p class="muted">These members will appear in the family directory after adding their first name.</p><div class="member-list">'+pending.map(memberRow).join("")+'</div></details>');
+ const result=$("#invite-result");
+ function displayLink(link,message){
+  result.innerHTML=link?'<p class="notice">'+esc(message||"Share this one-use private link with your family member.")+'</p><label>Private magic link<input id="invite-link" readonly value="'+esc(link)+'"></label><div class="actions"><button id="copy-invite" class="secondary">Copy link</button><button id="send-invite" class="secondary">Send by email</button></div>':'<p class="notice">'+esc(message||"Member updated")+'</p>';
+  $("#copy-invite")?.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(link);toast("Invitation link copied");}catch{toast("Select the link above to copy it.");}});
+  $("#send-invite")?.addEventListener("click",()=>{location.href="mailto:?subject="+encodeURIComponent("You're invited to The Family Kitchen")+"&body="+encodeURIComponent("Here is your private Family Kitchen sign-in link:\n"+link+"\n\nPlease keep this link private.");});
+ }
+ async function invite(email,name=""){
+  const {data,error}=await db.functions.invoke("fk-invite",{body:{email,display_name:name}});
+  if(error||data?.error)throw Error(data?.error||error.message);
+  displayLink(data?.link,data?.message);
+  return data;
+ }
+ $("#member-form").onsubmit=async e=>{
+  e.preventDefault();const b=e.target.querySelector('button[type="submit"]');b.disabled=true;
+  try{
+   const email=e.target.elements.namedItem("email").value.trim().toLowerCase();
+   const name=e.target.elements.namedItem("display_name").value.trim();
+   await invite(email,name);toast("Invitation generated");await family.load();
+  }catch(error){toast(error.message);}finally{b.disabled=false;}
+ };
+ document.querySelectorAll("[data-member-role]").forEach(el=>el.onchange=async()=>{
+  const email=el.dataset.memberRole,previous=el.value==="editor"?"member":"editor";
+  el.disabled=true;
+  const {error}=await db.from("fk_members").update({can_edit_recipes:el.value==="editor"}).eq("email",email);
+  if(error){el.value=previous;toast(error.message);el.disabled=false;return;}
+  toast("Access level updated");await loadUser();await family.load();manageMembers();
+ });
+ document.querySelectorAll("[data-invite-member]").forEach(el=>el.onclick=async()=>{
+  el.disabled=true;
+  try{await invite(el.dataset.inviteMember);toast("Magic link ready to share");}catch(error){toast(error.message);}finally{el.disabled=false;}
+ });
+ document.querySelectorAll("[data-member-profile]").forEach(el=>el.onclick=()=>family.openProfile(el.dataset.memberProfile));
+ document.querySelectorAll("[data-remove-member]").forEach(el=>el.onclick=async()=>{
+  if(!confirm("Remove this family member's access? Their shared recipes will stay in the cookbook."))return;
+  const {error}=await db.from("fk_members").delete().eq("email",el.dataset.removeMember);
+  if(error)return toast(error.message);
+  await family.load();manageMembers();
+ });
 }
 let submission = {};
 $("#add").onclick = () => {
