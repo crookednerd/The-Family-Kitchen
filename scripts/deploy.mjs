@@ -23,6 +23,7 @@ const modules = {
   "styles.txt": ["public/styles.css", "text/plain"],
   "app.txt": ["public/app.js", "text/plain"],
   "family.txt": ["public/family.js", "text/plain"],
+  "nutrition.txt": ["public/nutrition.js", "text/plain"],
   "config.txt": ["public/config.js", "text/plain"],
   "recipes.txt": ["public/recipes.json", "text/plain"],
   "images.txt": ["public/images.json", "text/plain"],
