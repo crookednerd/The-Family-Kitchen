@@ -566,7 +566,7 @@ function openRecipe(r) {
       )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
     {recipe:true});
   bindPhotoFallback($("#dialog-body"));
-  if(member)$("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));
+  if(member)document.querySelectorAll("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));
   const actions=$(".recipe-detail .actions");
   if(member){
    for(const [label,fn,kind] of [
