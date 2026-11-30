@@ -27,9 +27,9 @@ create index if not exists fk_profile_emails_profile_idx on public.fk_profile_em
 do $$
 declare m record; v_id uuid;
 begin
- for m in select email,display_name from public.fk_members order by email loop
+ for m in select email,case when role='admin' then coalesce(nullif(display_name,''),'Crystal') else display_name end as display_name from public.fk_members order by email loop
    v_id := null;
-   if m.email in ('foreveryoung.ta@gmail.com','trisha.adams593@gmail.com') then
+   if m.display_name = 'Trisha McDougall' then
      select id into v_id from public.fk_profiles where display_name = 'Trisha McDougall' limit 1;
    end if;
    if v_id is null then
@@ -100,7 +100,7 @@ with check (id=(select fk_private.profile_id()) or (select fk_private.member_rol
 drop policy if exists fk_profile_emails_managers_read on public.fk_profile_emails;
 create policy fk_profile_emails_managers_read on public.fk_profile_emails for select to authenticated
 using ((select fk_private.member_role())='admin' or (select fk_private.can_edit_recipes()));
-revoke all on public.fk_profiles, public.fk_profile_emails from anon;
+revoke all on public.fk_profiles, public.fk_profile_emails from anon,authenticated;
 grant select on public.fk_profiles to authenticated;
 grant update (display_name,bio,photo_path,favourite_cuisines,favourite_dishes,favourite_flavours,spice_tolerance,food_dislikes,adventurousness,allergy_status,food_allergies,allergy_notes,food_intolerances) on public.fk_profiles to authenticated;
 grant select on public.fk_profile_emails to authenticated;
@@ -307,7 +307,7 @@ begin
     if person_name is null or not exists (
       select 1 from public.fk_profile_emails pe where pe.profile_id=new.contributor_id
     ) then raise exception 'Invalid registered contributor'; end if;
-    new.author=person_name;
+    -- Keep the historical author text; the canonical profile supplies the current display name.
   end if;
   return new;
 end $$;
@@ -315,13 +315,11 @@ drop trigger if exists fk_validate_recipe_contributor on public.fk_recipes;
 create trigger fk_validate_recipe_contributor before insert or update of contributor_id,author
 on public.fk_recipes for each row execute function fk_private.validate_recipe_contributor();
 -- No arbitrary image paths in a public recipe field; photo attachments remain private.
-create policy fk_profile_emails_family_read on public.fk_profile_emails for select to authenticated
-using ((select fk_private.member_role()) is not null);
-drop policy if exists fk_profile_emails_managers_read on public.fk_profile_emails;
+
 -- Disable direct SQL mutation of member identity and member IDs.
 revoke insert,update,delete on public.fk_profile_emails from anon,authenticated;
 -- Images are private to signed-in Family Kitchen members, not available to anonymous users.
 create policy fk_avatar_private_member_read on storage.objects for select to authenticated
-using(bucket_id='family-kitchen-uploads' and (select fk_private.member_role()) is not null);
+using(bucket_id='family-kitchen-uploads' and split_part(name,'/',2)='avatars' and (select fk_private.member_role()) is not null);
 -- Existing bucket upload policy applies to own uid prefix. Prevent overwriting profile image paths.
 -- Drop no existing recipes, roles, or shared-project tables.
