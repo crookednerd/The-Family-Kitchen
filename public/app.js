@@ -138,18 +138,27 @@ async function loadMadeCounts(){
  for(const row of data||[])madeCounts.set(row.recipe_id,(madeCounts.get(row.recipe_id)||0)+1);
 }
 function steamRecipeCard(id){
+ if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
  const targets=[...document.querySelectorAll(".card")].filter(card=>card.querySelector('[data-open="'+CSS.escape(id)+'"]'));
  for(const card of targets){
-   card.classList.remove("steam-active");
+   card.querySelectorAll(".steam-overlay,.steam-fallback").forEach(node=>node.remove());
+   card.classList.add("steam-active");
+   const fallback=()=>{
+     if(!card.isConnected)return;
+     const mist=document.createElement("div");mist.className="steam-fallback";
+     mist.setAttribute("aria-hidden","true");
+     for(let i=0;i<9;i++){const wisp=document.createElement("span");wisp.style.setProperty("--i",i);mist.appendChild(wisp);}
+     card.appendChild(mist);
+     setTimeout(()=>{mist.remove();card.classList.remove("steam-active");},3300);
+   };
    const video=document.createElement("video");
    video.className="steam-overlay";video.muted=true;video.playsInline=true;
-   video.setAttribute("aria-hidden","true");video.src="/steam.mp4";
+   video.setAttribute("aria-hidden","true");video.preload="auto";video.src="/steam.mp4";
    video.addEventListener("ended",()=>{card.classList.remove("steam-active");video.remove();},{once:true});
-   video.addEventListener("error",()=>{card.classList.remove("steam-active");video.remove();},{once:true});
-   card.appendChild(video);card.classList.add("steam-active");
-   if(!matchMedia("(prefers-reduced-motion: reduce)").matches)video.play().catch(()=>video.remove());
-   else{card.classList.remove("steam-active");video.remove();}
-   setTimeout(()=>{card.classList.remove("steam-active");video.remove();},3400);
+   video.addEventListener("error",()=>{video.remove();fallback();},{once:true});
+   card.appendChild(video);
+   video.play().catch(()=>{video.remove();fallback();});
+   setTimeout(()=>{video.remove();card.classList.remove("steam-active");},3500);
  }
 }
 function bindPhotoFallback(root){root.querySelectorAll("img[data-photo-fallback]").forEach(img=>{img.onerror=()=>{img.onerror=null;img.src=img.dataset.photoFallback;};});}
