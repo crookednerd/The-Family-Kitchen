@@ -1,0 +1,23 @@
+name: Build Canadian nutrient reference data
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-cnf.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/build-cnf.py
+      - name: Commit validated reference data
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/cnf2026
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Import Health Canada CNF 2026 reference data'
+          git push
