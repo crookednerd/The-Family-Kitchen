@@ -869,3 +869,9 @@ dialog .icon{border:2px solid var(--terra);background:var(--cream);border-radius
 }
 @media(prefers-reduced-motion:reduce){.steam-overlay{display:none!important}button{transition:none}}
 @media print{dialog.recipe-side-panel{position:static;width:100%;max-height:none;height:auto;overflow:visible;border:0;padding:0}dialog .panel-expand,dialog .quick-attribution{display:none!important}}
+
+/* Three-second low-bandwidth steam fallback if the generated video is temporarily unavailable. */
+.steam-fallback{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4;isolation:isolate}
+.steam-fallback span{position:absolute;left:calc(6% + var(--i)*10.7%);bottom:-20%;width:clamp(14px,5vw,36px);height:90%;border-radius:50%;opacity:0;background:radial-gradient(ellipse at 50% 70%,rgba(250,251,244,.62),rgba(243,247,243,.23) 35%,transparent 68%);filter:blur(11px);transform:rotate(calc((var(--i) - 4)*5deg));animation:wisp-rise 2.85s ease-in-out both;animation-delay:calc(var(--i)*.065s)}
+@keyframes wisp-rise{0%{opacity:0;transform:translateY(35%) translateX(0) scale(.65)}25%{opacity:.5}65%{opacity:.48}100%{opacity:0;transform:translateY(-55%) translateX(calc((var(--i) - 4)*3px)) scale(1.8)}}
+@media(prefers-reduced-motion:reduce){.steam-fallback{display:none!important}}
