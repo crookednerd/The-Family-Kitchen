@@ -61,7 +61,30 @@ export default {
       if(!env.FAMILY_PORTRAITS)return new Response("Portrait storage unavailable",{status:503});
       const key=path.split("/").at(-1);
       const data=await env.FAMILY_PORTRAITS.get(key,"arrayBuffer");
-      return data?new Response(data,{headers:{"Content-Type":"image/jpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}}):new Response("Not found",{status:404});
+      return data?new Response(data,{headers:{"Content-Type":"image/png","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}}):new Response("Not found",{status:404});
+    }
+    if (/^\\/api\\/profile-photo\\/[0-9a-f-]{36}$/.test(path)) {
+      if (req.method !== "GET") return new Response("Method not allowed", {status:405});
+      let auth;
+      try { auth=await authorize(req); }
+      catch { return new Response("Access denied", {status:403,headers:{"Cache-Control":"no-store"}}); }
+      const profileId=path.split("/").at(-1);
+      const profile=await fetch(
+        SB+"/rest/v1/fk_profiles?select=photo_path&id=eq."+encodeURIComponent(profileId),
+        {headers:auth.headers}
+      );
+      if(!profile.ok) return new Response("Profile unavailable",{status:403,headers:{"Cache-Control":"no-store"}});
+      const rows=await profile.json();
+      const photoPath=rows?.[0]?.photo_path;
+      if(!photoPath) return new Response("Not found",{status:404,headers:{"Cache-Control":"no-store"}});
+      if(!/^[0-9a-f-]{36}\\/avatars\\/[0-9a-f-]{36}\\.jpg$/.test(photoPath))
+        return new Response("Invalid photo reference",{status:400,headers:{"Cache-Control":"no-store"}});
+      const photo=await fetch(
+        SB+"/storage/v1/object/authenticated/family-kitchen-uploads/"+photoPath,
+        {headers:auth.headers}
+      );
+      if(!photo.ok) return new Response("Photo unavailable",{status:404,headers:{"Cache-Control":"no-store"}});
+      return new Response(photo.body,{headers:{"Content-Type":"image/jpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
     }
     if (path.startsWith("/api/")) {
       if (req.method !== "POST")
