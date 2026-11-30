@@ -475,7 +475,7 @@ async function editRecipe(r){
    const {data,error}=await db.from("fk_recipes").update(values).eq("id",r.id).select().single();
    if(error)throw error;
    recipes=recipes.map(x=>x.id===r.id?data:x);
-   await family.load();render();openRecipe(data);toast("Recipe updated");
+   await family.load();render();close();openRecipe(data);toast("Recipe updated");
    if(r.ingredients!==data.ingredients||r.servings!==data.servings)nutrition.calculate(data).then(()=>toast("Nutrition calculation updated")).catch(e=>console.warn("Nutrition update unavailable:",e.message));
   }catch(err){toast(err.message);button.disabled=false;}
  };
@@ -484,7 +484,7 @@ async function editRecipe(r){
 async function revisionHistory(r){
  const {data,error}=await db.from("fk_recipe_revisions").select("*").eq("recipe_id",r.id).order("edited_at",{ascending:false});if(error)return toast(error.message);
  show('<h2 id="dialog-title">Revision history</h2>'+data.map(v=>'<details><summary>'+esc(v.editor_name)+' · '+esc(new Date(v.edited_at).toLocaleString())+'</summary>'+editableFields.map(k=>'<p><strong>'+esc(k)+'</strong><br>'+esc(v.previous_values[k])+'</p>').join("")+(canEditRecipe(r)?'<button data-restore="'+v.id+'">Restore this version</button>':'')+'</details>').join("")+(data.length?'':'<p>No edits yet.</p>')+'<button id="back-recipe">Back to recipe</button>');
- $("#back-recipe").onclick=()=>openRecipe(r);$$("[data-restore]").forEach(b=>b.onclick=async()=>{if(!confirm("Restore this version?"))return;const {error}=await db.rpc("fk_restore_recipe",{revision_id:Number(b.dataset.restore)});if(error)return toast(error.message);const result=await db.from("fk_recipes").select("*").eq("id",r.id).single();if(result.error)return toast(result.error.message);recipes=recipes.map(x=>x.id===r.id?result.data:x);render();openRecipe(result.data);});
+ $("#back-recipe").onclick=()=>openRecipe(r);$$("[data-restore]").forEach(b=>b.onclick=async()=>{if(!confirm("Restore this version?"))return;const {error}=await db.rpc("fk_restore_recipe",{revision_id:Number(b.dataset.restore)});if(error)return toast(error.message);const result=await db.from("fk_recipes").select("*").eq("id",r.id).single();if(result.error)return toast(result.error.message);recipes=recipes.map(x=>x.id===r.id?result.data:x);render();close();openRecipe(result.data);});
 }
 async function madeIt(r){
  if(!needMember())return;
@@ -810,7 +810,7 @@ async function manageMembers() {
   el.disabled=true;
   const {error}=await db.from("fk_members").update({can_edit_recipes:el.value==="editor"}).eq("email",email);
   if(error){el.value=previous;toast(error.message);el.disabled=false;return;}
-  toast("Access level updated");await loadUser();await family.load();manageMembers();
+  toast("Access level updated");await loadUser();await family.load();close();manageMembers();
  });
  document.querySelectorAll("[data-invite-member]").forEach(el=>el.onclick=async()=>{
   el.disabled=true;
@@ -821,7 +821,7 @@ async function manageMembers() {
   if(!confirm("Remove this family member's access? Their shared recipes will stay in the cookbook."))return;
   const {error}=await db.from("fk_members").delete().eq("email",el.dataset.removeMember);
   if(error)return toast(error.message);
-  await family.load();manageMembers();
+  await family.load();close();manageMembers();
  });
 }
 let submission = {};
