@@ -29,7 +29,7 @@ declare m record; v_id uuid;
 begin
  for m in select email,display_name from public.fk_members order by email loop
    v_id := null;
-   if m.display_name = 'Trisha McDougall' then
+   if m.email in ('foreveryoung.ta@gmail.com','trisha.adams593@gmail.com') then
      select id into v_id from public.fk_profiles where display_name = 'Trisha McDougall' limit 1;
    end if;
    if v_id is null then
@@ -107,6 +107,7 @@ grant select on public.fk_profile_emails to authenticated;
 alter table public.fk_recipes add column if not exists contributor_id uuid references public.fk_profiles(id);
 create index if not exists fk_recipes_contributor_idx on public.fk_recipes(contributor_id);
 -- Preserve every original contributor string, linking only unambiguous exact matches.
+-- Preserve exact author spellings for historical records; explicit, reviewed short names only.
 update public.fk_recipes r set contributor_id=p.id from public.fk_profiles p
 where r.contributor_id is null and lower(btrim(r.author))=lower(btrim(p.display_name))
 and (select count(*) from public.fk_profiles q where lower(btrim(q.display_name))=lower(btrim(r.author)))=1;
@@ -294,3 +295,33 @@ begin
 end $$;
 revoke all on function public.fk_family_stats() from public,anon;
 grant execute on function public.fk_family_stats() to authenticated;
+
+-- Ensure primary recipe editing is identity-aware and client-supplied mismatches cannot be kept.
+create or replace function fk_private.validate_recipe_contributor()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare person_name text;
+begin
+  if new.contributor_id is not null then
+    select display_name into person_name from public.fk_profiles where id=new.contributor_id;
+    if person_name is null or not exists (
+      select 1 from public.fk_profile_emails pe where pe.profile_id=new.contributor_id
+    ) then raise exception 'Invalid registered contributor'; end if;
+    new.author=person_name;
+  end if;
+  return new;
+end $$;
+drop trigger if exists fk_validate_recipe_contributor on public.fk_recipes;
+create trigger fk_validate_recipe_contributor before insert or update of contributor_id,author
+on public.fk_recipes for each row execute function fk_private.validate_recipe_contributor();
+-- No arbitrary image paths in a public recipe field; photo attachments remain private.
+create policy fk_profile_emails_family_read on public.fk_profile_emails for select to authenticated
+using ((select fk_private.member_role()) is not null);
+drop policy if exists fk_profile_emails_managers_read on public.fk_profile_emails;
+-- Disable direct SQL mutation of member identity and member IDs.
+revoke insert,update,delete on public.fk_profile_emails from anon,authenticated;
+-- Images are private to signed-in Family Kitchen members, not available to anonymous users.
+create policy fk_avatar_private_member_read on storage.objects for select to authenticated
+using(bucket_id='family-kitchen-uploads' and (select fk_private.member_role()) is not null);
+-- Existing bucket upload policy applies to own uid prefix. Prevent overwriting profile image paths.
+-- Drop no existing recipes, roles, or shared-project tables.
