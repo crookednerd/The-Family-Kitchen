@@ -13,8 +13,8 @@ def build(source, output):
         if code in CODES and r["Nutrient_Amount"].strip():
             food[int(r["Food_Code"])]["nutrients"][code]=float(r["Nutrient_Amount"])
     for r in rows("Measure_Weight_Conversion"):
-        if r["Measure_Type_Code"]=="6" and r["Measure_Weight_Conversion"].strip() and float(r["Measure_Weight_Conversion"])>0:
-            food[int(r["Food_Code"])]["measures"].append([names[r["Measure_Code"]],float(r["Measure_Weight_Conversion"])])
+        if r["Measure_Type_Code"]=="6" and r["Measure_Code"] in names and r["Measure_Weight_Conversion"].strip() and float(r["Measure_Weight_Conversion"])>0:
+            food[int(r["Food_Code"])]["measures"].append([names.get(r["Measure_Code"], ""),float(r["Measure_Weight_Conversion"])])
     assert len(food)==5993 and sum(208 in x["nutrients"] for x in food.values())>5500
     assert any(abs(g-257.819)<0.00001 for _,g in food[1700]["measures"])
     output.mkdir(parents=True,exist_ok=True)
