@@ -16,6 +16,7 @@ create table if not exists public.fk_profiles (
   food_allergies text[] not null default '{}',
   allergy_notes text not null default '' check(length(allergy_notes)<=800),
   food_intolerances text[] not null default '{}',
+  constraint fk_no_undeclared_allergies check (allergy_status <> 'none_confirmed' or cardinality(food_allergies)=0),
   updated_at timestamptz not null default now()
 );
 create table if not exists public.fk_profile_emails (
@@ -70,9 +71,12 @@ drop trigger if exists fk_member_profile_seed on public.fk_members;
 create trigger fk_member_profile_seed after insert on public.fk_members
 for each row execute function fk_private.create_profile_for_member();
 create or replace function fk_private.check_profile_update()
-returns trigger language plpgsql set search_path=''
+returns trigger language plpgsql security definer set search_path=''
 as $$
 begin
+  if new.portrait_key is distinct from old.portrait_key then
+    raise exception 'Approved portrait assignment is owner-managed';
+  end if;
   if new.photo_path is distinct from old.photo_path and new.photo_path is not null then
     if new.photo_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/avatars/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$' then
       raise exception 'Invalid profile photo path';
@@ -118,7 +122,7 @@ update public.fk_recipes r set contributor_id=p.id from public.fk_profiles p
 where r.contributor_id is null and lower(btrim(r.author))=lower(btrim(p.display_name))
 and (select count(*) from public.fk_profiles q where lower(btrim(q.display_name))=lower(btrim(r.author)))=1;
 create or replace function fk_private.assign_submission_profile()
-returns trigger language plpgsql set search_path=''
+returns trigger language plpgsql security definer set search_path=''
 as $$
 declare p_id uuid; p_name text;
 begin
@@ -136,7 +140,7 @@ create trigger fk_assign_submission_profile before insert on public.fk_recipes
 for each row execute function fk_private.assign_submission_profile();
 -- Non-admin editors may restore history; previous_values contains both attribution fields.
 create or replace function public.fk_restore_recipe(revision_id bigint)
-returns void language plpgsql set search_path=''
+returns void language plpgsql security definer set search_path=''
 as $$
 declare v public.fk_recipe_revisions; saved_id uuid;
 begin
