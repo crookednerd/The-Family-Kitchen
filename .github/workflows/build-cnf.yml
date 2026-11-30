@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/build-cnf.yml'
+      - 'scripts/build-cnf.py'
 permissions:
   contents: write
 jobs:
