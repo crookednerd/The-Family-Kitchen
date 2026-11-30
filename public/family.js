@@ -1,4 +1,4 @@
-export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,onChanged}) {
+export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,onChanged,onRecipeSelected}) {
   let profiles=[],results=[],stats=[],myId=null,emailMap=new Map(),urls=new Map(),pending=new Set();
   const personality={
     comfort:["Comfort Food Connoisseur","🧡","Your love language is a second helping. Give you a hearty classic and a familiar seat at the table.","Try cosy casseroles, soups and passed-down favourites."],
@@ -54,7 +54,10 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
       if(urls.has(key)||pending.has(key))return;
       pending.add(key);
       try{
-        urls.set(key,"/api/profile-photo/"+p.id+"?v="+encodeURIComponent(p.photo_path));
+        const token=getSession()?.access_token;
+        if(!token)return;
+        const response=await fetch("/api/profile-photo/"+p.id,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        if(response.ok){const blob=await response.blob();urls.set(key,URL.createObjectURL(blob));}
       }finally{pending.delete(key);}
     }else if(p.portrait_key&&/^(erykah|vanessa|crystal|trisha|caroline|donna|lorraine)$/.test(p.portrait_key)){
       const key="portrait:"+p.portrait_key;
@@ -86,8 +89,10 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
       db.rpc("fk_my_profile_id"),
       isManager()?db.from("fk_profile_emails").select("email,profile_id"):Promise.resolve({data:[]})
     ]);
-    if(p.error){toast("Family profiles unavailable: "+p.error.message);return;}
+    if(p.error){toast("Family profiles unavailable: "+p.error.message);reset();return;}
     for(const result of [r,s,m])if(result.error)console.warn("Family Kitchen private data unavailable",result.error.message);
+    for(const value of urls.values())if(value.startsWith("blob:"))URL.revokeObjectURL(value);
+    urls.clear();
     profiles=p.data||[];results=r.data||[];stats=s.data||[];myId=m.data||null;
     emailMap=new Map((e.data||[]).map(v=>[v.email.toLowerCase(),v.profile_id]));
     await Promise.all(profiles.map(photoUrl));
@@ -122,14 +127,19 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
     const intolerances=(p.food_intolerances||[]).join(", ");
     return `<section class="family-allergies"><h3>Important when cooking for ${esc(p.display_name)}</h3>${p.allergy_status==="none_confirmed"?'<p class="muted">This family member has marked no known food allergies.</p>':p.allergy_status==="provided"&&allergies?`<p><strong>Food allergies / foods to avoid:</strong> ${esc(allergies)}</p>`:'<p class="muted">Allergy information has not been confirmed yet.</p>'}${intolerances?`<p><strong>Intolerances or sensitivities:</strong> ${esc(intolerances)}</p>`:""}${p.allergy_notes?`<p><strong>Extra notes:</strong> ${esc(p.allergy_notes)}</p>`:""}<p class="muted">Check directly with the person before cooking. This list is family-provided, not a safety or allergen guarantee.</p></section>`;
   }
+  function suggestedRecipes(key){
+    const terms={comfort:/casserole|stew|soup|potato|bread|macaroni|roast|pie/i,explorer:/curry|taco|thai|indian|korean|mexican|spicy|noodle/i,snack:/snack|dip|appetizer|wrap|bite|finger food/i,sauce:/sauce|marinade|gravy|dressing|dip/i,habit:/classic|traditional|family|old.fashioned|homemade/i,sweet:/cake|cookie|dessert|brownie|muffin|sweet/i,minimal:/easy|quick|one.pan|simple|sheet.pan/i,fresh:/salad|vegetable|fresh|herb|lemon|greens/i};
+    const re=terms[key];return (getRecipes()||[]).filter(r=>re?.test([r.title,r.category,r.description].join(" "))).slice(0,3);
+  }
   function openProfile(id){
     const p=profileById(id);if(!p)return toast("Family profile unavailable.");
     const r=results.find(x=>x.profile_id===id),type=r?personality[r.personality]:null;
     const values=[["Favourite cuisines",p.favourite_cuisines],["Favourite dishes",p.favourite_dishes],["Flavours I love",p.favourite_flavours],["Spice comfort",p.spice_tolerance],["Foods I skip",p.food_dislikes],["Trying new foods",p.adventurousness]];
-    show(`<article class="family-profile"><div class="family-profile-head">${avatar(p,"large")}<div><p class="eyebrow">FAMILY RECIPE BOX</p><h2 id="dialog-title">${esc(p.display_name)}</h2><p>${esc(p.bio||"This family story is just getting started.")}</p></div></div><section class="foodie-panel">${type?`<div class="foodie-icon">${esc(type[1])}</div><div><strong>${esc(type[0])}</strong><p>${esc(type[2])}</p><p class="muted">${esc(type[3])}</p></div>`:'<div class="foodie-icon">🧩</div><div><strong>Foodie type: a delicious mystery</strong><p>Take the eight-question quiz to find out what kind of eater you are!</p></div>'}</section>${id===myId?`<p><button class="secondary" id="foodie-start">${r?"Retake my foodie quiz":"Discover my foodie type"}</button></p>`:""}<div class="family-facts">${values.map(v=>fact(v[0],v[1])).join("")}</div>${allergyBlock(p)}<h3>Kitchen scorecard</h3><div class="stat-grid">${[["Recipes shared","recipes_submitted"],["Recipes credited","recipes_credited"],["Made it! posts","recipes_made"],["Photos shared","photos_uploaded"],["Ratings given","ratings_contributed"]].map(([label,key])=>`<div class="stat-tile"><strong>${countStat(id,key)}</strong><span>${esc(label)}</span></div>`).join("")}</div><p class="family-badges">${badges(id).map(x=>`<span>${esc(x)}</span>`).join("")||"The first achievement is waiting to be unlocked."}</p><div class="actions">${canEdit(p)?'<button id="profile-edit" class="primary">Edit profile & allergies</button>':""}<button id="profile-back" class="secondary">All family profiles</button></div></article>`);
+    show(`<article class="family-profile"><div class="family-profile-head">${avatar(p,"large")}<div><p class="eyebrow">FAMILY RECIPE BOX</p><h2 id="dialog-title">${esc(p.display_name)}</h2><p>${esc(p.bio||"This family story is just getting started.")}</p></div></div><section class="foodie-panel">${type?`<div class="foodie-icon">${esc(type[1])}</div><div><strong>${esc(type[0])}</strong><p>${esc(type[2])}</p><p class="muted">${esc(type[3])}</p></div>`:'<div class="foodie-icon">🧩</div><div><strong>Foodie type: a delicious mystery</strong><p>Take the eight-question quiz to find out what kind of eater you are!</p></div>'}</section>${id===myId?`<p><button class="secondary" id="foodie-start">${r?"Retake my foodie quiz":"Discover my foodie type"}</button></p>`:""}<div class="family-facts">${values.map(v=>fact(v[0],v[1])).join("")}</div>${allergyBlock(p)}${type?'<section class="foodie-recs"><h3>Recipes to try</h3><p class="muted">Picked from our real recipe box based on this playful foodie type. Always check ingredients and allergies separately.</p>'+ (suggestedRecipes(r.personality).map(x=>'<button type="button" class="secondary" data-suggested-recipe="'+esc(x.id)+'">'+esc(x.title)+'</button>').join("") || '<p class="muted">More matching recipes are coming to the recipe box.</p>')+'</section>':""}<h3>Kitchen scorecard</h3><div class="stat-grid">${[["Recipes shared","recipes_submitted"],["Recipes credited","recipes_credited"],["Made it! posts","recipes_made"],["Photos shared","photos_uploaded"],["Ratings given","ratings_contributed"]].map(([label,key])=>`<div class="stat-tile"><strong>${countStat(id,key)}</strong><span>${esc(label)}</span></div>`).join("")}</div><p class="family-badges">${badges(id).map(x=>`<span>${esc(x)}</span>`).join("")||"The first achievement is waiting to be unlocked."}</p><div class="actions">${canEdit(p)?'<button id="profile-edit" class="primary">Edit profile & allergies</button>':""}<button id="profile-back" class="secondary">All family profiles</button></div></article>`);
     $("#profile-back").onclick=openFamily;
     $("#profile-edit")?.addEventListener("click",()=>editProfile(id));
     $("#foodie-start")?.addEventListener("click",()=>takeQuiz());
+    $$("[data-suggested-recipe]").forEach(b=>b.onclick=()=>{const found=getRecipes().find(r=>r.id===b.dataset.suggestedRecipe);if(found)onRecipeSelected?.(found);});
   }
   function parseLines(value){return [...new Set(String(value||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean))].slice(0,30);}
   async function editProfile(id){
@@ -144,6 +154,7 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
       for(const k of ["food_allergies","food_intolerances"])changes[k]=parseLines(changes[k]);
       changes.display_name=fd.get("display_name").trim();
       changes.allergy_status=fd.get("allergy_status");
+      if(changes.allergy_status==="none_confirmed"&&changes.food_allergies.length)throw Error("Remove listed allergens before confirming no known food allergies.");
       try{
         if(avatarFile?.size){
           if(avatarFile.size>5*1024*1024)throw Error("Choose a photo under 5 MB.");
