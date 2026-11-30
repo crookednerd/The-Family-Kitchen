@@ -78,7 +78,7 @@ const safeUrl = (s) => {
   }
 };
 const imageFor = (r) => images[r.category] || images.Other;
-const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render()});
+const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r)});
 function portrait(r){if(!member)return "";const p=family.profileById(r.contributor_id);return p?family.avatar(p,"tiny"):"";}
 function authorName(r){return family.displayName(r.contributor_id,r.author||"");}
 function card(r) {
@@ -380,7 +380,7 @@ function openRecipe(r) {
         "",
       )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div><section class="rating-controls"><h3>How did it turn out?</h3><p class="muted">${ratings[r.id] ? `${ratings[r.id].average} out of 5 · ${ratings[r.id].votes} family ratings` : "Be the first to rate this recipe."}</p><div class="stars" role="group" aria-label="Rate this recipe">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" aria-label="Rate ${n} out of 5" aria-pressed="${ownRatings.find((x) => x.recipe_id === r.id)?.stars === n}">${n <= (ownRatings.find((x) => x.recipe_id === r.id)?.stars || 0) ? "★" : "☆"}</button>`).join("")}</div></section></article>`,
   );
-  if(member){$$("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));const actions=$(".recipe-detail .actions");for(const [label,fn] of [...(member.role==="admin"||member.can_edit_recipes?[["Edit recipe",()=>editRecipe(r)]]:[]),["Revision history",()=>revisionHistory(r)],["Around our table",()=>cookingPosts(r)]]){const b=document.createElement("button");b.className="secondary";b.textContent=label;b.onclick=fn;actions.append(b);}}
+  if(member){$$("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));const actions=$(".recipe-detail .actions");for(const [label,fn] of [...(member.role==="admin"||member.can_edit_recipes?[["Edit recipe",()=>editRecipe(r)]]:[]),["Mark as made ✓",async()=>{const {error}=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:"made",body:""});if(error)return toast(error.message);await family.load();openRecipe(r);toast("Added to your Made it! history");}],["Revision history",()=>revisionHistory(r)],["Around our table",()=>cookingPosts(r)]]){const b=document.createElement("button");b.className="secondary";b.textContent=label;b.onclick=fn;actions.append(b);}}
   $("#print").onclick = () => window.print();
   $("#share").onclick = async () => {
     const u = new URL(location.href);
