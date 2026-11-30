@@ -154,7 +154,7 @@ function steamRecipeCard(id){
 }
 function bindPhotoFallback(root){root.querySelectorAll("img[data-photo-fallback]").forEach(img=>{img.onerror=()=>{img.onerror=null;img.src=img.dataset.photoFallback;};});}
 
-const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r)});
+const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r),onManageMembers:()=>manageMembers()});
 function portrait(r){if(!member)return "";const p=family.profileById(r.contributor_id);return p?family.avatar(p,"tiny"):"";}
 function authorName(r){return family.displayName(r.contributor_id,r.author||"");}
 function card(r) {
@@ -460,7 +460,7 @@ async function editRecipe(r){
   try{
    const values={...Object.fromEntries(new FormData(form))};
    delete values.manual_author;delete values.contributor_id;
-   if(manager)Object.assign(values,contributorValues(form));
+   if(manager&&form.elements.namedItem("contributor_id").value)Object.assign(values,contributorValues(form));
    const {data,error}=await db.from("fk_recipes").update(values).eq("id",r.id).select().single();
    if(error)throw error;
    recipes=recipes.map(x=>x.id===r.id?data:x);
@@ -562,7 +562,7 @@ function openRecipe(r) {
     ...(canEditRecipe(r)?[["Edit recipe",()=>editRecipe(r),"secondary"]]:[]),
     ["Revision history",()=>revisionHistory(r),"secondary"]
    ]){
-    const b=document.createElement("button");b.type="button";b.className=kind;b.textContent=label;b.onclick=fn;actions.prepend(b);
+    const b=document.createElement("button");b.type="button";b.className=kind;b.textContent=label;b.onclick=fn;if(label==="Revision history")actions.append(b);else actions.insertBefore(b,actions.querySelector("#save-list"));
    }
   }
   const expand=document.createElement("button");expand.type="button";expand.className="secondary panel-expand";
