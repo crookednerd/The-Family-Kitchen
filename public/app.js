@@ -77,7 +77,27 @@ const safeUrl = (s) => {
     return "";
   }
 };
-const imageFor = (r) => images[r.category] || images.Other;
+const recipePhotos=new Map();
+let photoGeneration=0;
+const categoryImage=r=>images[r.category]||images.Other;
+const imageFor=r=>recipePhotos.get(r.id)||categoryImage(r);
+const imageAlt=r=>recipePhotos.has(r.id)?r.title+" — family cooking photo":r.category+" illustration";
+async function loadRecipePhotos(){
+ const generation=++photoGeneration;recipePhotos.clear();
+ if(!member)return;
+ try{
+ const {data,error}=await db.from("fk_cooking_posts").select("id,recipe_id,photo_path,created_at").not("photo_path","is",null).order("created_at",{ascending:true}).order("id",{ascending:true});
+ if(error)throw error;
+ const first=new Map();for(const p of data||[])if(p.photo_path&&!first.has(p.recipe_id))first.set(p.recipe_id,p.photo_path);
+ if(!first.size)return;
+ const {data:urls,error:err}=await db.storage.from("family-kitchen-uploads").createSignedUrls([...first.values()],3600);
+ if(err)throw err;if(generation!==photoGeneration||!member)return;
+ const byPath=new Map((urls||[]).filter(x=>x.signedUrl).map(x=>[x.path,x.signedUrl]));
+ for(const [id,path] of first)if(byPath.has(path))recipePhotos.set(id,byPath.get(path));
+ }catch(e){console.warn("Recipe photos unavailable",e.message);}
+}
+function bindPhotoFallback(root){root.querySelectorAll("img[data-photo-fallback]").forEach(img=>{img.onerror=()=>{img.onerror=null;img.src=img.dataset.photoFallback;};});}
+
 const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r)});
 function portrait(r){if(!member)return "";const p=family.profileById(r.contributor_id);return p?family.avatar(p,"tiny"):"";}
 function authorName(r){return family.displayName(r.contributor_id,r.author||"");}
@@ -86,9 +106,10 @@ function card(r) {
     starred = saved.some(
       (x) => x.recipe_id === r.id && x.list_name === "Starred",
     );
-  return `<article class="card"><button class="recipe-open" data-open="${esc(r.id)}" aria-label="Read ${esc(r.title)}"><img src="${esc(imageFor(r))}" alt="${esc(r.category)} illustration" loading="lazy" width="400" height="258"><span class="card-content"><span class="card-cat">${esc(r.category)}</span><span class="card-title">${esc(r.title)}</span>${authorName(r) ? `<span class="card-author">${portrait(r)}From ${esc(authorName(r))}</span>` : ""}</span></button><div class="card-bottom"><span class="rating-summary">${rating ? `★ ${rating.average} (${rating.votes})` : "☆ Not rated yet"}</span><button class="save" data-star="${esc(r.id)}" aria-pressed="${starred}" aria-label="${starred ? "Unstar" : "Star"} ${esc(r.title)}">${starred ? "★" : "☆"}</button></div></article>`;
+  return `<article class="card"><button class="recipe-open" data-open="${esc(r.id)}" aria-label="Read ${esc(r.title)}"><img src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" data-photo-fallback="${esc(categoryImage(r))}" loading="lazy" width="400" height="258"><span class="card-content"><span class="card-cat">${esc(r.category)}</span><span class="card-title">${esc(r.title)}</span>${authorName(r) ? `<span class="card-author">${portrait(r)}From ${esc(authorName(r))}</span>` : ""}</span></button><div class="card-bottom"><span class="rating-summary">${rating ? `★ ${rating.average} (${rating.votes})` : "☆ Not rated yet"}</span><button class="save" data-star="${esc(r.id)}" aria-pressed="${starred}" aria-label="${starred ? "Unstar" : "Star"} ${esc(r.title)}">${starred ? "★" : "☆"}</button></div></article>`;
 }
 function bindCards(root) {
+  bindPhotoFallback(root);
   root
     .querySelectorAll("[data-open]")
     .forEach(
@@ -287,7 +308,7 @@ async function loadUser() {
       ? "Account"
       : "Sign in";
   updateLists();
-  if(member) await family.load(); else family.reset();
+  if(member) await Promise.all([family.load(),loadRecipePhotos()]); else {family.reset();++photoGeneration;recipePhotos.clear();}
 }
 function updateLists() {
   const old = $("#collection").value;
@@ -359,7 +380,7 @@ async function cookingPosts(r){
  const {data,error}=await db.from("fk_cooking_posts").select("*").eq("recipe_id",r.id).order("created_at",{ascending:false});if(error)return toast(error.message);
  show('<h2 id="dialog-title">Around our table</h2><form id="cook-post" class="form"><label>Share<select name="kind"><option value="made">Made it!</option><option value="tip">Cooking tip</option><option value="memory">Family memory</option></select></label><label>Note<textarea name="body" maxlength="4000"></textarea></label><label>Photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label><button class="primary">Share</button></form><div id="cook-gallery"></div><button id="back-recipe">Back to recipe</button>');
  $("#back-recipe").onclick=()=>openRecipe(r);const gallery=$("#cook-gallery");for(const p of data){const el=document.createElement("article");el.innerHTML='<h3>'+esc(p.kind==="made"?"Made it!":p.kind==="tip"?"Cooking tip":"Family memory")+'</h3><p>'+esc(p.body)+'</p><small>'+esc(new Date(p.created_at).toLocaleDateString())+'</small>';gallery.append(el);if(p.photo_path){const {data:s}=await db.storage.from("family-kitchen-uploads").createSignedUrl(p.photo_path,600);if(s){const img=document.createElement("img");img.src=s.signedUrl;img.alt="Family cooking photo";img.style.maxWidth="100%";el.append(img)}}}
- $("#cook-post").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;let path=null;try{const f=new FormData(e.target),file=f.get("photo");if(file?.size){const bmp=await createImageBitmap(file);const scale=Math.min(1,1400/Math.max(bmp.width,bmp.height));const c=document.createElement("canvas");c.width=Math.max(1,Math.round(bmp.width*scale));c.height=Math.max(1,Math.round(bmp.height*scale));c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);bmp.close();const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",.8));path=session.user.id+"/"+crypto.randomUUID()+".jpg";const u=await db.storage.from("family-kitchen-uploads").upload(path,blob);if(u.error)throw u.error;}const p=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:f.get("kind"),body:f.get("body"),photo_path:path});if(p.error)throw p.error;cookingPosts(r);}catch(err){toast(err.message);b.disabled=false;}};
+ $("#cook-post").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;let path=null;try{const f=new FormData(e.target),file=f.get("photo");if(file?.size){const bmp=await createImageBitmap(file);const scale=Math.min(1,1400/Math.max(bmp.width,bmp.height));const c=document.createElement("canvas");c.width=Math.max(1,Math.round(bmp.width*scale));c.height=Math.max(1,Math.round(bmp.height*scale));c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);bmp.close();const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",.8));path=session.user.id+"/"+crypto.randomUUID()+".jpg";const u=await db.storage.from("family-kitchen-uploads").upload(path,blob);if(u.error)throw u.error;}const p=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:f.get("kind"),body:f.get("body"),photo_path:path});if(p.error)throw p.error;await loadRecipePhotos();render();cookingPosts(r);}catch(err){toast(err.message);b.disabled=false;}};
 }
 async function exportRecipes(){if(member?.role!=="admin")return;let rows=[];for(let i=0;;i+=500){const {data,error}=await db.from("fk_recipes").select("*").order("id").range(i,i+499);if(error)return toast(error.message);rows.push(...data);if(data.length<500)break;}const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="family-kitchen-recipes.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
@@ -369,7 +390,7 @@ function openRecipe(r) {
     steps = r.steps?.split("\n").filter((x) => x.trim()) || [],
     url = safeUrl(r.link);
   show(
-    `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(r.category)} illustration"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${authorName(r) ? `<p class="attribution">${family.recipeAuthor(r)}</p>` : ""}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}${[
+    `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" data-photo-fallback="${esc(categoryImage(r))}"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${authorName(r) ? `<p class="attribution">${family.recipeAuthor(r)}</p>` : ""}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}${[
       r.servings && "Serves " + r.servings,
       r.prep_time && "Prep: " + r.prep_time,
       r.cook_time && "Cook: " + r.cook_time,
@@ -380,7 +401,8 @@ function openRecipe(r) {
         "",
       )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div><section class="rating-controls"><h3>How did it turn out?</h3><p class="muted">${ratings[r.id] ? `${ratings[r.id].average} out of 5 · ${ratings[r.id].votes} family ratings` : "Be the first to rate this recipe."}</p><div class="stars" role="group" aria-label="Rate this recipe">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" aria-label="Rate ${n} out of 5" aria-pressed="${ownRatings.find((x) => x.recipe_id === r.id)?.stars === n}">${n <= (ownRatings.find((x) => x.recipe_id === r.id)?.stars || 0) ? "★" : "☆"}</button>`).join("")}</div></section></article>`,
   );
-  if(member){$$("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));const actions=$(".recipe-detail .actions");for(const [label,fn] of [...(member.role==="admin"||member.can_edit_recipes?[["Edit recipe",()=>editRecipe(r)]]:[]),["Mark as made ✓",async()=>{const {error}=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:"made",body:""});if(error)return toast(error.message);await family.load();openRecipe(r);toast("Added to your Made it! history");}],["Revision history",()=>revisionHistory(r)],["Around our table",()=>cookingPosts(r)]]){const b=document.createElement("button");b.className="secondary";b.textContent=label;b.onclick=fn;actions.append(b);}}
+  bindPhotoFallback($("#dialog-body"));
+  if(member){$("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));const actions=$(".recipe-detail .actions");for(const [label,fn] of [...(member.role==="admin"||member.can_edit_recipes?[["Edit recipe",()=>editRecipe(r)]]:[]),["Mark as made ✓",async()=>{const {error}=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:"made",body:""});if(error)return toast(error.message);await family.load();openRecipe(r);toast("Added to your Made it! history");}],["Revision history",()=>revisionHistory(r)],["Around our table",()=>cookingPosts(r)]]){const b=document.createElement("button");b.className="secondary";b.textContent=label;b.onclick=fn;actions.append(b);}}
   $("#print").onclick = () => window.print();
   $("#share").onclick = async () => {
     const u = new URL(location.href);
