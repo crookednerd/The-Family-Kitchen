@@ -32,7 +32,12 @@ let recipes = [],
   limit = 24,
   expanded = false,
   current = null,
-  lastFocus = null;
+  lastFocus = null,
+  sortOrder = "az",
+  madeCounts = new Map(),
+  dialogStack = [],
+  panelExpanded = false,
+  panelRecipe = false;
 const categories = [],
   dialog = $("#dialog");
 function toast(t) {
@@ -41,20 +46,49 @@ function toast(t) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $("#toast").classList.remove("visible"), 5000);
 }
-function show(html) {
-  lastFocus = document.activeElement;
-  $("#dialog-body").innerHTML = html;
-  if (!dialog.open) dialog.showModal();
-  dialog.scrollTop = 0;
-  setTimeout(
-    () => $("#dialog-body input, #dialog-body button, #close")?.focus(),
-    0,
-  );
+function show(html,{recipe=false}={}) {
+  lastFocus=document.activeElement;
+  const body=$("#dialog-body");
+  if(dialog.open&&body.childNodes.length){
+    const fragment=document.createDocumentFragment();
+    while(body.firstChild)fragment.appendChild(body.firstChild);
+    dialogStack.push({fragment,recipe:panelRecipe,expanded:panelExpanded,scroll:dialog.scrollTop});
+    if(dialogStack.length>14)dialogStack.shift();
+    dialog.close();
+  }
+  body.innerHTML=html;
+  panelRecipe=recipe;panelExpanded=false;
+  dialog.classList.toggle("recipe-side-panel",recipe);
+  dialog.classList.remove("panel-expanded");
+  if(!dialog.open){if(recipe)dialog.show();else dialog.showModal();}
+  dialog.scrollTop=0;
+  const title=body.querySelector("#dialog-title");
+  if(title)title.tabIndex=-1;
+  setTimeout(()=>title?.focus({preventScroll:true}),0);
 }
-function close() {
-  dialog.close();
-  lastFocus?.focus();
+function closeAll(){
+  dialogStack=[];
+  if(dialog.open)dialog.close();
+  dialog.classList.remove("recipe-side-panel","panel-expanded");
+  panelRecipe=false;panelExpanded=false;
+  lastFocus?.focus?.({preventScroll:true});
 }
+function close(){
+  if(!dialogStack.length){closeAll();return;}
+  const previous=dialogStack.pop();
+  if(dialog.open)dialog.close();
+  const body=$("#dialog-body");body.replaceChildren(previous.fragment);
+  panelRecipe=previous.recipe;panelExpanded=previous.expanded;
+  dialog.classList.toggle("recipe-side-panel",panelRecipe);
+  dialog.classList.toggle("panel-expanded",panelExpanded);
+  if(panelRecipe)dialog.show();else dialog.showModal();
+  dialog.scrollTop=previous.scroll;
+}
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&dialog.open){
+    event.preventDefault();close();
+  }
+});
 $("#close").onclick = close;
 dialog.addEventListener("click", (e) => {
   if (e.target === dialog) {
@@ -68,7 +102,7 @@ dialog.addEventListener("click", (e) => {
       close();
   }
 });
-dialog.addEventListener("close", () => lastFocus?.focus());
+dialog.addEventListener("cancel", e => {e.preventDefault();close();});
 const safeUrl = (s) => {
   try {
     const u = new URL(s);
@@ -95,6 +129,28 @@ async function loadRecipePhotos(){
  const byPath=new Map((urls||[]).filter(x=>x.signedUrl).map(x=>[x.path,x.signedUrl]));
  for(const [id,path] of first)if(byPath.has(path))recipePhotos.set(id,byPath.get(path));
  }catch(e){console.warn("Recipe photos unavailable",e.message);}
+}
+async function loadMadeCounts(){
+ if(!member){madeCounts=new Map();return;}
+ const {data,error}=await db.from("fk_cooking_posts").select("recipe_id").eq("kind","made");
+ if(error){console.warn("Made counts unavailable",error.message);return;}
+ madeCounts=new Map();
+ for(const row of data||[])madeCounts.set(row.recipe_id,(madeCounts.get(row.recipe_id)||0)+1);
+}
+function steamRecipeCard(id){
+ const targets=[...document.querySelectorAll(".card")].filter(card=>card.querySelector('[data-open="'+CSS.escape(id)+'"]'));
+ for(const card of targets){
+   card.classList.remove("steam-active");
+   const video=document.createElement("video");
+   video.className="steam-overlay";video.muted=true;video.playsInline=true;
+   video.setAttribute("aria-hidden","true");video.src="/steam.mp4";
+   video.addEventListener("ended",()=>{card.classList.remove("steam-active");video.remove();},{once:true});
+   video.addEventListener("error",()=>{card.classList.remove("steam-active");video.remove();},{once:true});
+   card.appendChild(video);card.classList.add("steam-active");
+   if(!matchMedia("(prefers-reduced-motion: reduce)").matches)video.play().catch(()=>video.remove());
+   else{card.classList.remove("steam-active");video.remove();}
+   setTimeout(()=>{card.classList.remove("steam-active");video.remove();},3400);
+ }
 }
 function bindPhotoFallback(root){root.querySelectorAll("img[data-photo-fallback]").forEach(img=>{img.onerror=()=>{img.onerror=null;img.src=img.dataset.photoFallback;};});}
 
@@ -167,7 +223,19 @@ function render() {
               (collection === "starred" ? "Starred" : collection.slice(5)),
         )),
   );
-  $("#grid").innerHTML = f.slice(0, limit).map(card).join("");
+  const ordered=[...f].sort((a,b)=>{
+    const alpha=a.title.localeCompare(b.title,undefined,{sensitivity:"base"});
+    if(sortOrder==="za")return -alpha;
+    if(sortOrder==="made")return (madeCounts.get(b.id)||0)-(madeCounts.get(a.id)||0)||alpha;
+    if(sortOrder==="rating")return (Number(ratings[b.id]?.average)||0)-(Number(ratings[a.id]?.average)||0)||(Number(ratings[b.id]?.votes)||0)-(Number(ratings[a.id]?.votes)||0)||alpha;
+    if(sortOrder==="new"||sortOrder==="old"){
+      const x=a.created_at?Date.parse(a.created_at):null,y=b.created_at?Date.parse(b.created_at):null;
+      if(x===null||y===null)return x===null&&y===null?alpha:x===null?1:-1;
+      return (sortOrder==="new"?y-x:x-y)||alpha;
+    }
+    return alpha;
+  });
+  $("#grid").innerHTML = ordered.slice(0, limit).map(card).join("");
   bindCards($("#grid"));
   $("#count").textContent =
     `${f.length} ${f.length === 1 ? "recipe" : "recipes"}${category === "All recipes" ? "" : " · " + category}`;
@@ -214,6 +282,7 @@ $("#search").oninput = (e) => {
   limit = 24;
   render();
 };
+$("#sort").onchange = e => {sortOrder=e.target.value;render();};
 $("#collection").onchange = (e) => {
   collection = e.target.value;
   if (collection !== "all" && !needMember()) {
@@ -308,7 +377,7 @@ async function loadUser() {
       ? "Account"
       : "Sign in";
   updateLists();
-  if(member) await Promise.all([family.load(),loadRecipePhotos()]); else {family.reset();++photoGeneration;recipePhotos.clear();}
+  if(member) await Promise.all([family.load(),loadRecipePhotos(),loadMadeCounts()]); else {family.reset();++photoGeneration;recipePhotos.clear();madeCounts=new Map();}
 }
 function updateLists() {
   const old = $("#collection").value;
