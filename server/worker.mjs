@@ -2,6 +2,7 @@ import html from "./index.txt";
 import css from "./styles.txt";
 import app from "./app.txt";
 import family from "./family.txt";
+import nutrition from "./nutrition.txt";
 import config from "./config.txt";
 import recipes from "./recipes.txt";
 import images from "./images.txt";
@@ -16,6 +17,7 @@ const staticFiles = {
   "/styles.css": ["text/css", css],
   "/app.js": ["text/javascript", app],
   "/family.js": ["text/javascript", family],
+  "/nutrition.js": ["text/javascript", nutrition],
   "/config.js": ["text/javascript", config],
   "/recipes.json": ["application/json", recipes],
   "/images.json": ["application/json", images],
