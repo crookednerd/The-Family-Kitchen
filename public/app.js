@@ -318,6 +318,25 @@ async function star(id) {
     exists ? "Removed from starred recipes" : "Saved to your starred recipes",
   );
 }
+
+const editableFields=["title","description","category","ingredients","steps","link","notes","servings","prep_time","cook_time"];
+function editRecipe(r){
+ show('<h2 id="dialog-title">Edit recipe</h2><p>Original credit: '+esc(r.author||"Unattributed")+'</p><form id="edit-recipe" class="form">'+editableFields.map(k=>'<label>'+esc(k.replaceAll("_"," "))+(k==="category"?'<select name="category">'+categories.map(c=>'<option '+(c===r.category?'selected':'')+'>'+esc(c)+'</option>').join("")+'</select>':'<textarea name="'+k+'" '+(k==="title"?'required':'')+'>'+esc(r[k])+'</textarea>')+'</label>').join("")+'<button class="primary">Save changes</button></form>');
+ $("#edit-recipe").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;const {data,error}=await db.from("fk_recipes").update(Object.fromEntries(new FormData(e.target))).eq("id",r.id).select().single();if(error){b.disabled=false;return toast(error.message)}recipes=recipes.map(x=>x.id===r.id?data:x);render();openRecipe(data);toast("Recipe updated");};
+}
+async function revisionHistory(r){
+ const {data,error}=await db.from("fk_recipe_revisions").select("*").eq("recipe_id",r.id).order("edited_at",{ascending:false});if(error)return toast(error.message);
+ show('<h2 id="dialog-title">Revision history</h2>'+data.map(v=>'<details><summary>'+esc(v.editor_name)+' · '+esc(new Date(v.edited_at).toLocaleString())+'</summary>'+editableFields.map(k=>'<p><strong>'+esc(k)+'</strong><br>'+esc(v.previous_values[k])+'</p>').join("")+(member.role==="admin"?'<button data-restore="'+v.id+'">Restore this version</button>':'')+'</details>').join("")+(data.length?'':'<p>No edits yet.</p>')+'<button id="back-recipe">Back to recipe</button>');
+ $("#back-recipe").onclick=()=>openRecipe(r);$("[data-restore]").forEach(b=>b.onclick=async()=>{if(!confirm("Restore this version?"))return;const {error}=await db.rpc("fk_restore_recipe",{revision_id:Number(b.dataset.restore)});if(error)return toast(error.message);const result=await db.from("fk_recipes").select("*").eq("id",r.id).single();if(result.error)return toast(result.error.message);recipes=recipes.map(x=>x.id===r.id?result.data:x);render();openRecipe(result.data);});
+}
+async function cookingPosts(r){
+ const {data,error}=await db.from("fk_cooking_posts").select("*").eq("recipe_id",r.id).order("created_at",{ascending:false});if(error)return toast(error.message);
+ show('<h2 id="dialog-title">Around our table</h2><form id="cook-post" class="form"><label>Share<select name="kind"><option value="made">Made it!</option><option value="tip">Cooking tip</option><option value="memory">Family memory</option></select></label><label>Note<textarea name="body" maxlength="4000"></textarea></label><label>Photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label><button class="primary">Share</button></form><div id="cook-gallery"></div><button id="back-recipe">Back to recipe</button>');
+ $("#back-recipe").onclick=()=>openRecipe(r);const gallery=$("#cook-gallery");for(const p of data){const el=document.createElement("article");el.innerHTML='<h3>'+esc(p.kind==="made"?"Made it!":p.kind==="tip"?"Cooking tip":"Family memory")+'</h3><p>'+esc(p.body)+'</p><small>'+esc(new Date(p.created_at).toLocaleDateString())+'</small>';gallery.append(el);if(p.photo_path){const {data:s}=await db.storage.from("family-kitchen-uploads").createSignedUrl(p.photo_path,600);if(s){const img=document.createElement("img");img.src=s.signedUrl;img.alt="Family cooking photo";img.style.maxWidth="100%";el.append(img)}}}
+ $("#cook-post").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;let path=null;try{const f=new FormData(e.target),file=f.get("photo");if(file?.size){const bmp=await createImageBitmap(file);const scale=Math.min(1,1400/Math.max(bmp.width,bmp.height));const c=document.createElement("canvas");c.width=Math.max(1,Math.round(bmp.width*scale));c.height=Math.max(1,Math.round(bmp.height*scale));c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);bmp.close();const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",.8));path=session.user.id+"/"+crypto.randomUUID()+".jpg";const u=await db.storage.from("family-kitchen-uploads").upload(path,blob);if(u.error)throw u.error;}const p=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:f.get("kind"),body:f.get("body"),photo_path:path});if(p.error)throw p.error;cookingPosts(r);}catch(err){toast(err.message);b.disabled=false;}};
+}
+async function exportRecipes(){if(member?.role!=="admin")return;let rows=[];for(let i=0;;i+=500){const {data,error}=await db.from("fk_recipes").select("*").order("id").range(i,i+499);if(error)return toast(error.message);rows.push(...data);if(data.length<500)break;}const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="family-kitchen-recipes.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+
 function openRecipe(r) {
   current = r;
   const ingredients = r.ingredients?.split("\n").filter((x) => x.trim()) || [],
@@ -335,6 +354,7 @@ function openRecipe(r) {
         "",
       )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}<section class="rating-controls"><h3>How did it turn out?</h3><p class="muted">${ratings[r.id] ? `${ratings[r.id].average} out of 5 · ${ratings[r.id].votes} family ratings` : "Be the first to rate this recipe."}</p><div class="stars" role="group" aria-label="Rate this recipe">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" aria-label="Rate ${n} out of 5" aria-pressed="${ownRatings.find((x) => x.recipe_id === r.id)?.stars === n}">${n <= (ownRatings.find((x) => x.recipe_id === r.id)?.stars || 0) ? "★" : "☆"}</button>`).join("")}</div></section></article>`,
   );
+  if(member){const actions=$(".recipe-detail .actions");for(const [label,fn] of [["Edit recipe",()=>editRecipe(r)],["Revision history",()=>revisionHistory(r)],["Made it! / Family memories",()=>cookingPosts(r)]]){const b=document.createElement("button");b.className="secondary";b.textContent=label;b.onclick=fn;actions.append(b);}}
   $("#detail-star").onclick = () => star(r.id);
   $("#print").onclick = () => window.print();
   $("#share").onclick = async () => {
@@ -384,7 +404,7 @@ function account() {
   current = null;
   if (session) {
     show(
-      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(session.user.email)}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${member?.role === "admin" ? '<p><button id="members" class="secondary">Manage family members</button></p>' : ""}<p><button id="pending-uploads" class="secondary">Check Drive archives</button></p><p><button id="logout" class="secondary">Sign out</button></p>`,
+      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(session.user.email)}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${member?.role === "admin" ? '<p><button id="members" class="secondary">Manage family members</button></p>' : ""}${member?.role === "admin" ? '<p><button id="export-recipes" class="secondary">Export recipes</button></p>' : ""}<p><button id="logout" class="secondary">Sign out</button></p>`,
     );
     $("#logout").onclick = async () => {
       await db.auth.signOut();
@@ -393,7 +413,7 @@ function account() {
       render();
       close();
     };
-    $("#pending-uploads")?.addEventListener("click", pendingUploads);
+    $("#export-recipes")?.addEventListener("click", exportRecipes);
     $("#my-lists")?.addEventListener("click", manageLists);
     $("#members")?.addEventListener("click", manageMembers);
     return;
@@ -547,7 +567,7 @@ function submissionForm(mode) {
       )
       .join(
         "",
-      )}</div>${mode === "url" ? '<form id="import-form" class="form"><label>Recipe URL<input name="url" type="url" required placeholder="https://…"></label><button class="secondary">Pull recipe details</button><p class="muted">We look for recipe data provided by the website. Some sites block imports; you can always fill in the details below.</p></form>' : ""}${mode === "file" ? '<div class="form"><label>Screenshot, image or PDF (up to 10 MB)<input id="upload" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label><p class="notice">Extract the text, then check the quantities and steps before sharing. Original uploads are kept with the recipe. Google Drive archiving needs the one-time connection.</p><button id="extract" class="secondary">Read recipe text</button><label>Extracted text<textarea id="raw-text" rows="6" placeholder="Recognized text appears here for you to review"></textarea></label><button id="use-text" class="secondary">Use reviewed text in recipe</button><p id="file-status" role="status"></p></div>' : ""}<hr><form id="submission" class="form"><label>Title *<input name="title" maxlength="200" required value="${esc(submission.title || "")}"></label><label>Description *<textarea name="description" maxlength="10000" required>${esc(submission.description || "")}</textarea></label><div class="row"><label>Category<select name="category"><option value="Other">Other</option>${categories
+      )}</div>${mode === "url" ? '<form id="import-form" class="form"><label>Recipe URL<input name="url" type="url" required placeholder="https://…"></label><button class="secondary">Pull recipe details</button><p class="muted">We look for recipe data provided by the website. Some sites block imports; you can always fill in the details below.</p></form>' : ""}${mode === "file" ? '<div class="form"><label>Screenshot, image or PDF (up to 10 MB)<input id="upload" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label><p class="notice">Extract the text, then check the quantities and steps before sharing. Original uploads are kept with the recipe.</p><button id="extract" class="secondary">Read recipe text</button><label>Extracted text<textarea id="raw-text" rows="6" placeholder="Recognized text appears here for you to review"></textarea></label><button id="use-text" class="secondary">Use reviewed text in recipe</button><p id="file-status" role="status"></p></div>' : ""}<hr><form id="submission" class="form"><label>Title *<input name="title" maxlength="200" required value="${esc(submission.title || "")}"></label><label>Description *<textarea name="description" maxlength="10000" required>${esc(submission.description || "")}</textarea></label><div class="row"><label>Category<select name="category"><option value="Other">Other</option>${categories
       .filter((c) => c !== "Other")
       .map(
         (c) =>
@@ -722,27 +742,7 @@ function submissionForm(mode) {
       render();
       close();
       toast("Your recipe has been added!");
-      if (attachment_path) {
-        try {
-          const {
-            data: { session: s },
-          } = await db.auth.getSession();
-          const res = await fetch(config.apiBase + "/api/archive", {
-            method: "POST",
-            headers: {
-              Authorization: "Bearer " + s.access_token,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ recipe_id: result.id }),
-          });
-          if (!res.ok)
-            toast(
-              "Recipe saved. Drive archiving is pending the one-time connection.",
-            );
-        } catch {
-          toast("Recipe saved. Drive archiving is pending.");
-        }
-      }
+
     } catch (err) {
       if (attachment_path)
         await db.storage
