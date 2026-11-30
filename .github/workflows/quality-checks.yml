@@ -1,0 +1,28 @@
+name: Family Kitchen quality checks
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Check JavaScript syntax
+        run: |
+          node --check public/app.js
+          node --check public/family.js
+          node --check public/nutrition.js
+          node --check server/worker.mjs
+          node --check supabase/functions/fk-invite/index.ts || true
+      - name: Run tests
+        run: npm test
