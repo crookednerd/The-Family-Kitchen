@@ -29,7 +29,7 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
   function displayName(id,fallback=""){return profileById(id)?.display_name||fallback;}
   function avatar(p,size="normal"){
     if(!p)return '<span class="family-avatar placeholder" aria-hidden="true">🍽️</span>';
-    const source=p.photo_path?urls.get("photo:"+p.photo_path):p.portrait_key?urls.get("portrait:"+p.portrait_key):null;
+    const source=(p.photo_path?urls.get("photo:"+p.photo_path):null)||(p.portrait_key?urls.get("portrait:"+p.portrait_key):null);
     const symbol=(p.display_name||"F").trim().charAt(0).toUpperCase();
     return source?`<img class="family-avatar ${esc(size)}" src="${esc(source)}" alt="" loading="lazy">`:`<span class="family-avatar placeholder ${esc(size)}" aria-hidden="true">${esc(symbol)}</span>`;
   }
@@ -54,8 +54,7 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
       if(urls.has(key)||pending.has(key))return;
       pending.add(key);
       try{
-        const {data,error}=await db.storage.from("family-kitchen-uploads").createSignedUrl(p.photo_path,3600);
-        if(!error&&data?.signedUrl)urls.set(key,data.signedUrl);
+        urls.set(key,"/api/profile-photo/"+p.id+"?v="+encodeURIComponent(p.photo_path));
       }finally{pending.delete(key);}
     }else if(p.portrait_key&&/^(erykah|vanessa|crystal|trisha|caroline|donna|lorraine)$/.test(p.portrait_key)){
       const key="portrait:"+p.portrait_key;
