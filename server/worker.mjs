@@ -50,6 +50,23 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url),
       path = url.pathname;
+    if(/^\/api\/cnf\/(food|nutrientamount|servingsize)$/.test(path)){
+      if(req.method!=="GET")return new Response("Method not allowed",{status:405});
+      const part=path.split("/").at(-1);
+      const id=url.searchParams.get("id");
+      if(id!==null && !/^\d{1,7}$/.test(id))return json({error:"Invalid food code"},400);
+      if(part!=="food"&&!id)return json({error:"Food code required"},400);
+      const upstream="https://food-nutrition.canada.ca/api/canadian-nutrient-file/"+part+"/?lang=en&type=json"+(id?"&id="+encodeURIComponent(id):"");
+      try{
+        const upstreamResponse=await fetch(upstream,{headers:{Accept:"application/json"},signal:AbortSignal.timeout(15000)});
+        if(!upstreamResponse.ok)return json({error:"Canadian Nutrient File temporarily unavailable"},502);
+        if((Number(upstreamResponse.headers.get("content-length"))||0)>8e6)return json({error:"Response too large"},502);
+        const contents=await upstreamResponse.text();
+        if(contents.length>8e6)return json({error:"Response too large"},502);
+        JSON.parse(contents);
+        return new Response(contents,{headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"}});
+      }catch(error){console.warn("CNF API lookup unavailable");return json({error:"Canadian food data unavailable"},503);}
+    }
     if(path==="/steam.mp4"){
       if(req.method!=="GET"&&req.method!=="HEAD")return new Response("Method not allowed",{status:405});
       const headers={"Content-Type":"video/mp4","Cache-Control":"public, max-age=86400","X-Content-Type-Options":"nosniff"};
