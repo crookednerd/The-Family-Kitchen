@@ -522,12 +522,11 @@ async function madeIt(r){
    }
    status.textContent="Saving to your family recipe box…";
    const body=form.elements.namedItem("body").value.trim(),stars=Number(field.value)||null;
-   const first=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:"made",body,photo_path:uploaded[0]||null});
-   if(first.error)throw first.error;
-   for(const path of uploaded.slice(1)){
-    const extra=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:"photo",body:"",photo_path:path});
-    if(extra.error)throw extra.error;
-   }
+   // One database insert makes the cooking post and accompanying photo metadata atomic.
+   const posts=[{recipe_id:r.id,kind:"made",body,photo_path:uploaded[0]||null},
+     ...uploaded.slice(1).map(path=>({recipe_id:r.id,kind:"photo",body:"",photo_path:path}))];
+   const postResult=await db.from("fk_cooking_posts").insert(posts);
+   if(postResult.error)throw postResult.error;
    if(stars){
     const rating=await db.from("fk_ratings").upsert({user_id:session.user.id,recipe_id:r.id,stars});
     if(rating.error)toast("Made It! saved, but your rating could not be saved: "+rating.error.message);
