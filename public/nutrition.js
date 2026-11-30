@@ -4,7 +4,7 @@
  * 2026 CNF downloadable data can replace the source adapter later.
  * Never manufacture nutrient values for missing/uncertain quantities.
  */
-const numberPattern=/^(\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\/\d+)\s*/;
+const numberPattern=/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*/;
 const unitPattern=/^(kilograms?|kg|grams?|g|ounces?|oz|pounds?|lbs?|lb|millilit(?:re|er)s?|ml|lit(?:re|er)s?|l|cups?|tablespoons?|tbsp|tbsps|teaspoons?|tsp|tsps|cloves?|whole|each|large|medium|small|cans?|packages?)\b/i;
 const scale={kg:1000,kilogram:1000,kilograms:1000,g:1,gram:1,grams:1,lb:453.592,lbs:453.592,pound:453.592,pounds:453.592,oz:28.3495,ounce:28.3495,ounces:28.3495};
 const measureTokens={cup:["250ml","250 ml","1 cup","1cup"],tbsp:["15ml","15 ml","1 tbsp","1tbsp"],tsp:["5ml","5 ml","1 tsp","1tsp"],ml:["1ml","1 ml"],l:["1000ml","1000 ml","1 litre","1 liter"],each:["1 medium","1 large","1 each","1 small","1 unit","1 piece"],clove:["1 clove"]};
@@ -59,13 +59,13 @@ async function getJson(url){
 export function createNutrition({db,getUserId,onSaved}){
  const records=new Map(), nutrientCache=new Map(),measureCache=new Map();
  let foodsPromise;
- const foodList=()=>foodsPromise??=getJson("/api/cnf/food");
+ const foodList=()=>foodsPromise??=getJson("/api/cnf/food").catch(error=>{foodsPromise=undefined;throw error;});
  async function nutrients(code){
-  if(!nutrientCache.has(code))nutrientCache.set(code,getJson("/api/cnf/nutrientamount?id="+encodeURIComponent(code)));
+  if(!nutrientCache.has(code))nutrientCache.set(code,getJson("/api/cnf/nutrientamount?id="+encodeURIComponent(code)).catch(error=>{nutrientCache.delete(code);throw error;}));
   return nutrientCache.get(code);
  }
  async function measures(code){
-  if(!measureCache.has(code))measureCache.set(code,getJson("/api/cnf/servingsize?id="+encodeURIComponent(code)));
+  if(!measureCache.has(code))measureCache.set(code,getJson("/api/cnf/servingsize?id="+encodeURIComponent(code)).catch(error=>{measureCache.delete(code);throw error;}));
   return measureCache.get(code);
  }
  async function gramsFor(part,code){
@@ -123,7 +123,7 @@ export function createNutrition({db,getUserId,onSaved}){
       total[key]=(total[key]||0)+byCode.get(Number(code))*grams/100;
     }
     matched++;
-   }catch(error){missing.push(line);}
+   }catch(error){throw error;}
   }
   const coverage=matched/lines.length;
   const values={};
@@ -149,8 +149,8 @@ export function createNutrition({db,getUserId,onSaved}){
   for(const recipe of recipes){
    if(!getUserId())break;
    const existing=get(recipe);
-   if(existing&&existing.ingredient_signature===signature(recipe)&&["estimated","incomplete"].includes(existing.status)){skipped++;continue;}
-   try{await calculate(recipe);}catch(error){failed++;console.warn("Nutrition calculation failed",error.message);}
+   if(existing&&existing.ingredient_signature===signature(recipe)&&existing.status==="estimated"){skipped++;continue;}
+   try{const result=await calculate(recipe);if(result?.status==="error")failed++;}catch(error){failed++;console.warn("Nutrition calculation failed",error.message);}
    done++;progress?.({done,failed,skipped,total:recipes.length});
   }
   return {done,failed,skipped};
