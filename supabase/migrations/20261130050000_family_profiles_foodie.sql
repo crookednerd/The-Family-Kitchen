@@ -82,6 +82,9 @@ begin
       raise exception 'Upload a photo from your own account';
     end if;
   end if;
+  if new.allergy_status='none_confirmed' and cardinality(new.food_allergies)>0 then
+    raise exception 'Cannot mark no known allergies while allergens are listed';
+  end if;
   new.updated_at=now();
   return new;
 end $$;
@@ -101,6 +104,9 @@ drop policy if exists fk_profile_emails_managers_read on public.fk_profile_email
 create policy fk_profile_emails_managers_read on public.fk_profile_emails for select to authenticated
 using ((select fk_private.member_role())='admin' or (select fk_private.can_edit_recipes()));
 revoke all on public.fk_profiles, public.fk_profile_emails from anon,authenticated;
+revoke all on function fk_private.create_profile_for_member() from public, anon, authenticated;
+revoke all on function fk_private.check_profile_update() from public, anon, authenticated;
+revoke all on function fk_private.assign_submission_profile() from public, anon, authenticated;
 grant select on public.fk_profiles to authenticated;
 grant update (display_name,bio,photo_path,favourite_cuisines,favourite_dishes,favourite_flavours,spice_tolerance,food_dislikes,adventurousness,allergy_status,food_allergies,allergy_notes,food_intolerances) on public.fk_profiles to authenticated;
 grant select on public.fk_profile_emails to authenticated;
@@ -319,6 +325,7 @@ on public.fk_recipes for each row execute function fk_private.validate_recipe_co
 -- Disable direct SQL mutation of member identity and member IDs.
 revoke insert,update,delete on public.fk_profile_emails from anon,authenticated;
 -- Images are private to signed-in Family Kitchen members, not available to anonymous users.
+drop policy if exists fk_avatar_private_member_read on storage.objects;
 create policy fk_avatar_private_member_read on storage.objects for select to authenticated
 using(bucket_id='family-kitchen-uploads' and split_part(name,'/',2)='avatars' and (select fk_private.member_role()) is not null);
 -- Existing bucket upload policy applies to own uid prefix. Prevent overwriting profile image paths.
