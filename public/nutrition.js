@@ -90,7 +90,7 @@ export function createNutrition({db,getUserId,onSaved}){
   const item=get(recipe);
   if(!item)return '<section class="recipe-nutrition"><h3>Estimated nutrition</h3><p class="muted">Nutrition has not been calculated for this recipe yet.</p></section>';
   if(item.status!=="estimated"){
-   const message=item.status==="stale"?"Ingredients changed — nutrition needs recalculating.":item.status==="error"?"Calculation unavailable at the moment.":"Some ingredients or serving sizes could not be reliably measured.";
+   const message=item.status==="stale"?"Ingredients changed — nutrition needs recalculating.":item.status==="pending"?"Nutrition calculation is pending.":item.status==="error"?"Calculation unavailable at the moment.":item.missing_ingredients?.[0]||"Some ingredients or serving sizes could not be reliably measured.";
    return '<section class="recipe-nutrition"><h3>Estimated nutrition</h3><p class="muted">'+esc(message)+'</p><small>Source: Health Canada CNF (2015 API). We never guess missing ingredient amounts.</small></section>';
   }
   const v=item.values_per_serving||{};
@@ -101,7 +101,8 @@ export function createNutrition({db,getUserId,onSaved}){
  async function estimate(recipe){
   const lines=String(recipe.ingredients||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const servingsText=String(recipe.servings||"").trim();
-  const servings=Number(servingsText);
+  const servingsMatch=servingsText.match(/^([1-9]\\d{0,2})(?:\\s+(?:servings?|people|portions?|pieces?|squares?))?$/i);
+  const servings=servingsMatch?Number(servingsMatch[1]):NaN;
   if(!lines.length||!Number.isInteger(servings)||servings<1||servings>100)
    return {status:"incomplete",values_per_serving:{},coverage:0,missing_ingredients:lines.length?["Servings must be a single number, such as 4."]:["Ingredients are missing."]};
   const foods=await foodList();
