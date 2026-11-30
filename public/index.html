@@ -16,7 +16,7 @@
       href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Nunito+Sans:wght@400;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=20261130-family5" />
+    <link rel="stylesheet" href="styles.css?v=20261130-family6" />
   </head>
   <body>
     <a class="skip" href="#recipes">Skip to recipes</a>
@@ -26,16 +26,7 @@
           src="images/the-family-kitchen-approved-logo.webp"
           alt="The Family Kitchen, recipes made with love"
       /></a>
-      <nav aria-label="Main navigation">
-        <a
-          class="quiet"
-          href="https://drive.google.com/drive/folders/1dj6OqNBDYWDfXz5rDysVD5Lu1uHKKs1G"
-          target="_blank"
-          rel="noopener noreferrer"
-          >Family Drive ↗</a
-        ><button id="family-nav" class="secondary" hidden>Meet the family</button><button id="account" class="secondary">Sign in</button
-        ><button id="add" class="primary">+ Add Submission</button>
-      </nav>
+      <nav aria-label="Primary action"><button id="add" class="primary">+ Add Recipe</button></nav>
     </header>
     <main>
       <section class="intro">
@@ -51,6 +42,7 @@
             placeholder="Find a recipe, ingredient, or family member…"
           /><span aria-hidden="true">⌕</span>
         </div>
+        <div class="homepage-navigation"><button id="family-nav" class="secondary" hidden>Meet the family</button><button id="account" class="secondary">Sign in</button></div>
       </section>
       <section class="categories" aria-labelledby="categories-title">
         <div class="section-heading">
@@ -100,7 +92,7 @@
             ><select id="collection">
               <option value="all">All recipes</option>
               <option value="starred">★ Starred recipes</option></select
-            ><button id="lists" class="secondary">My lists</button>
+            ><label for="sort" class="sr">Sort recipes</label><select id="sort" aria-label="Sort recipes"><option value="az">Alphabetical (A–Z)</option><option value="za">Alphabetical (Z–A)</option><option value="made">Most made</option><option value="rating">Highest rated</option><option value="new">Recently added</option><option value="old">Oldest added</option></select><button id="lists" class="secondary">My lists</button>
           </div>
         </div>
         <div id="grid" class="recipe-grid"></div>
@@ -115,12 +107,7 @@
     <footer>
       <p class="footer-title">Made to be shared.</p>
       <p>Our family recipe box · The Family Kitchen</p>
-      <a
-        href="https://drive.google.com/drive/folders/1dj6OqNBDYWDfXz5rDysVD5Lu1uHKKs1G"
-        target="_blank"
-        rel="noopener noreferrer"
-        >Open the family Google Drive ↗</a
-      >
+      <a class="drive-link" href="https://drive.google.com/drive/folders/1dj6OqNBDYWDfXz5rDysVD5Lu1uHKKs1G" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true" viewBox="0 0 48 48" width="24" height="24"><path d="M17 5h14l16 28H33z" fill="#fbbc04"/><path d="M17 5 1 33l7 12 16-28z" fill="#34a853"/><path d="M15 33h32l-7 12H8z" fill="#4285f4"/></svg>Open Family Drive ↗</a>
     </footer>
     <button id="top" class="top" aria-label="Back to top" hidden>↑</button>
     <div id="toast" role="status" aria-live="polite"></div>
@@ -130,6 +117,6 @@
       </div>
       <div id="dialog-body"></div>
     </dialog>
-    <script type="module" src="app.js?v=20261130-family5"></script>
+    <script type="module" src="app.js?v=20261130-family6"></script>
   </body>
 </html>

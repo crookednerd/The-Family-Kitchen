@@ -1,4 +1,4 @@
-export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,onChanged,onRecipeSelected}) {
+export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,onChanged,onRecipeSelected,onManageMembers}) {
   let profiles=[],results=[],stats=[],myId=null,emailMap=new Map(),urls=new Map(),pending=new Set();
   const personality={
     comfort:["Comfort Food Connoisseur","🧡","Your love language is a second helping. Give you a hearty classic and a familiar seat at the table.","Try cosy casseroles, soups and passed-down favourites."],
@@ -24,7 +24,7 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
   const $$=s=>[...document.querySelectorAll(s)];
   function me(){return getMember();}
   function isManager(){return !!(me()&&(me().role==="admin"||me().can_edit_recipes));}
-  function canEdit(p){return !!p&&(me()?.role==="admin"||p.id===myId);}
+  function canEdit(p){return !!p&&(isManager()||p.id===myId);}
   function profileById(id){return profiles.find(p=>p.id===id);}
   function displayName(id,fallback=""){return profileById(id)?.display_name||fallback;}
   function avatar(p,size="normal"){
@@ -107,18 +107,20 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
     const type=result?personality[result.personality]:null;
     return `<button class="family-card" data-family-profile="${esc(p.id)}">${avatar(p)}<span class="family-card-body"><strong>${esc(p.display_name)}</strong><span>${type?esc(type[1]+" "+type[0]):"🧩 Discover my foodie type"}</span><small>${countStat(p.id,"recipes_credited")} credited recipes · ${countStat(p.id,"recipes_made")} made</small></span></button>`;
   }
+  const hasName=p=>/^[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ\x27-]*(?:\s|$)/u.test((p.display_name||"").trim());
   function renderHome(){
     const home=$("#family-grid");if(!home)return;
-    home.innerHTML=profiles.length?profiles.map(card).join(""):'<p class="muted">No family profiles yet.</p>';
+    home.innerHTML=profiles.filter(hasName).length?profiles.filter(hasName).map(card).join(""):'<p class="muted">No family profiles yet.</p>';
     home.querySelectorAll("[data-family-profile]").forEach(b=>b.onclick=()=>openProfile(b.dataset.familyProfile));
   }
   function openFamily(){
     if(!me()){toast("Sign in to meet the family.");return;}
-    show(`<div class="family-directory"><p class="eyebrow">THE PEOPLE BEHIND THE RECIPES</p><h2 id="dialog-title">Meet the family</h2><p class="muted">Favourite foods, food sensitivities and a little friendly kitchen rivalry — visible to signed-in family members only.</p><div class="family-grid">${profiles.map(card).join("")}</div><h3>🏆 Around the family table</h3>${leaderboard()}<p class="muted">Stats come from real submissions, ratings and cooking posts. Nothing is counted until it has been saved.</p></div>`);
-    $$("[data-family-profile]").forEach(b=>b.onclick=()=>openProfile(b.dataset.familyProfile));
+    show(`<div class="family-directory"><p class="eyebrow">THE PEOPLE BEHIND THE RECIPES</p><h2 id="dialog-title">Meet the family</h2><p class="muted">Favourite foods, food sensitivities and a little friendly kitchen rivalry — visible to signed-in family members only.</p><div class="family-grid">${profiles.filter(hasName).map(card).join("")}</div>${isManager()?'<p><button id="invite-family" class="primary">Invite a family member</button></p>':""}<h3>🏆 Around the family table</h3>${leaderboard()}<p class="muted">Stats come from real submissions, ratings and cooking posts. Nothing is counted until it has been saved.</p></div>`);
+    document.querySelectorAll("[data-family-profile]").forEach(b=>b.onclick=()=>openProfile(b.dataset.familyProfile));
+    $("#invite-family")?.addEventListener("click",()=>onManageMembers?.());
   }
   function leaderboard(){
-    const ranking=[...profiles].sort((a,b)=>countStat(b.id,"recipes_submitted")-countStat(a.id,"recipes_submitted")||a.display_name.localeCompare(b.display_name)).slice(0,8);
+    const ranking=profiles.filter(hasName).sort((a,b)=>countStat(b.id,"recipes_submitted")-countStat(a.id,"recipes_submitted")||a.display_name.localeCompare(b.display_name)).slice(0,8);
     return `<ol class="family-leaderboard">${ranking.map(p=>`<li><button data-family-profile="${esc(p.id)}">${avatar(p,"tiny")}<span>${esc(p.display_name)}</span><strong>${countStat(p.id,"recipes_submitted")} shared</strong><small>${countStat(p.id,"recipes_made")} made · ${countStat(p.id,"photos_uploaded")} photos</small></button></li>`).join("")}</ol>`;
   }
   function fact(label,value){return value?`<div class="family-fact"><strong>${esc(label)}</strong><p>${esc(value)}</p></div>`:"";}

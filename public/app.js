@@ -2,6 +2,7 @@ import { parseRecognizedText } from "./ocr-parser.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.86.0/+esm";
 import { config } from "./config.js";
 import { createFamily } from "./family.js";
+import { createNutrition } from "./nutrition.js";
 const db = createClient(config.supabaseUrl, config.supabaseKey, {
   auth: { storageKey: "family-kitchen-auth", detectSessionInUrl: true },
 });
@@ -32,7 +33,12 @@ let recipes = [],
   limit = 24,
   expanded = false,
   current = null,
-  lastFocus = null;
+  lastFocus = null,
+  sortOrder = "az",
+  madeCounts = new Map(),
+  dialogStack = [],
+  panelExpanded = false,
+  panelRecipe = false;
 const categories = [],
   dialog = $("#dialog");
 function toast(t) {
@@ -41,20 +47,49 @@ function toast(t) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $("#toast").classList.remove("visible"), 5000);
 }
-function show(html) {
-  lastFocus = document.activeElement;
-  $("#dialog-body").innerHTML = html;
-  if (!dialog.open) dialog.showModal();
-  dialog.scrollTop = 0;
-  setTimeout(
-    () => $("#dialog-body input, #dialog-body button, #close")?.focus(),
-    0,
-  );
+function show(html,{recipe=false}={}) {
+  lastFocus=document.activeElement;
+  const body=$("#dialog-body");
+  if(dialog.open&&body.childNodes.length){
+    const fragment=document.createDocumentFragment();
+    while(body.firstChild)fragment.appendChild(body.firstChild);
+    dialogStack.push({fragment,recipe:panelRecipe,expanded:panelExpanded,scroll:dialog.scrollTop});
+    if(dialogStack.length>14)dialogStack.shift();
+    dialog.close();
+  }
+  body.innerHTML=html;
+  panelRecipe=recipe;panelExpanded=false;
+  dialog.classList.toggle("recipe-side-panel",recipe);
+  dialog.classList.remove("panel-expanded");
+  if(!dialog.open){if(recipe)dialog.show();else dialog.showModal();}
+  dialog.scrollTop=0;
+  const title=body.querySelector("#dialog-title");
+  if(title)title.tabIndex=-1;
+  setTimeout(()=>title?.focus({preventScroll:true}),0);
 }
-function close() {
-  dialog.close();
-  lastFocus?.focus();
+function closeAll(){
+  dialogStack=[];
+  if(dialog.open)dialog.close();
+  dialog.classList.remove("recipe-side-panel","panel-expanded");
+  panelRecipe=false;panelExpanded=false;
+  lastFocus?.focus?.({preventScroll:true});
 }
+function close(){
+  if(!dialogStack.length){closeAll();return;}
+  const previous=dialogStack.pop();
+  if(dialog.open)dialog.close();
+  const body=$("#dialog-body");body.replaceChildren(previous.fragment);
+  panelRecipe=previous.recipe;panelExpanded=previous.expanded;
+  dialog.classList.toggle("recipe-side-panel",panelRecipe);
+  dialog.classList.toggle("panel-expanded",panelExpanded);
+  if(panelRecipe)dialog.show();else dialog.showModal();
+  dialog.scrollTop=previous.scroll;
+}
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&dialog.open){
+    event.preventDefault();close();
+  }
+});
 $("#close").onclick = close;
 dialog.addEventListener("click", (e) => {
   if (e.target === dialog) {
@@ -68,7 +103,7 @@ dialog.addEventListener("click", (e) => {
       close();
   }
 });
-dialog.addEventListener("close", () => lastFocus?.focus());
+dialog.addEventListener("cancel", e => {e.preventDefault();close();});
 const safeUrl = (s) => {
   try {
     const u = new URL(s);
@@ -96,9 +131,41 @@ async function loadRecipePhotos(){
  for(const [id,path] of first)if(byPath.has(path))recipePhotos.set(id,byPath.get(path));
  }catch(e){console.warn("Recipe photos unavailable",e.message);}
 }
+async function loadMadeCounts(){
+ if(!member){madeCounts=new Map();return;}
+ const {data,error}=await db.from("fk_cooking_posts").select("recipe_id").eq("kind","made");
+ if(error){console.warn("Made counts unavailable",error.message);return;}
+ madeCounts=new Map();
+ for(const row of data||[])madeCounts.set(row.recipe_id,(madeCounts.get(row.recipe_id)||0)+1);
+}
+function steamRecipeCard(id){
+ if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+ const targets=[...document.querySelectorAll(".card")].filter(card=>card.querySelector('[data-open="'+CSS.escape(id)+'"]'));
+ for(const card of targets){
+   card.querySelectorAll(".steam-overlay,.steam-fallback").forEach(node=>node.remove());
+   card.classList.add("steam-active");
+   const fallback=()=>{
+     if(!card.isConnected)return;
+     const mist=document.createElement("div");mist.className="steam-fallback";
+     mist.setAttribute("aria-hidden","true");
+     for(let i=0;i<9;i++){const wisp=document.createElement("span");wisp.style.setProperty("--i",i);mist.appendChild(wisp);}
+     card.appendChild(mist);
+     setTimeout(()=>{mist.remove();card.classList.remove("steam-active");},3300);
+   };
+   const video=document.createElement("video");
+   video.className="steam-overlay";video.muted=true;video.playsInline=true;
+   video.setAttribute("aria-hidden","true");video.preload="auto";video.src="/steam.mp4";
+   video.addEventListener("ended",()=>{card.classList.remove("steam-active");video.remove();},{once:true});
+   video.addEventListener("error",()=>{video.remove();fallback();},{once:true});
+   card.appendChild(video);
+   video.play().catch(()=>{video.remove();fallback();});
+   setTimeout(()=>{video.remove();card.classList.remove("steam-active");},3500);
+ }
+}
 function bindPhotoFallback(root){root.querySelectorAll("img[data-photo-fallback]").forEach(img=>{img.onerror=()=>{img.onerror=null;img.src=img.dataset.photoFallback;};});}
 
-const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r)});
+const nutrition = createNutrition({db,getUserId:()=>session?.user?.id,onSaved:()=>{}});
+const family = createFamily({db,show,toast,esc,getMember:()=>member,getSession:()=>session,getRecipes:()=>recipes,onChanged:()=>render(),onRecipeSelected:r=>openRecipe(r),onManageMembers:()=>manageMembers()});
 function portrait(r){if(!member)return "";const p=family.profileById(r.contributor_id);return p?family.avatar(p,"tiny"):"";}
 function authorName(r){return family.displayName(r.contributor_id,r.author||"");}
 function card(r) {
@@ -167,7 +234,19 @@ function render() {
               (collection === "starred" ? "Starred" : collection.slice(5)),
         )),
   );
-  $("#grid").innerHTML = f.slice(0, limit).map(card).join("");
+  const ordered=[...f].sort((a,b)=>{
+    const alpha=a.title.localeCompare(b.title,undefined,{sensitivity:"base"});
+    if(sortOrder==="za")return -alpha;
+    if(sortOrder==="made")return (madeCounts.get(b.id)||0)-(madeCounts.get(a.id)||0)||alpha;
+    if(sortOrder==="rating")return (Number(ratings[b.id]?.average)||0)-(Number(ratings[a.id]?.average)||0)||(Number(ratings[b.id]?.votes)||0)-(Number(ratings[a.id]?.votes)||0)||alpha;
+    if(sortOrder==="new"||sortOrder==="old"){
+      const x=a.created_at?Date.parse(a.created_at):null,y=b.created_at?Date.parse(b.created_at):null;
+      if(x===null||y===null)return x===null&&y===null?alpha:x===null?1:-1;
+      return (sortOrder==="new"?y-x:x-y)||alpha;
+    }
+    return alpha;
+  });
+  $("#grid").innerHTML = ordered.slice(0, limit).map(card).join("");
   bindCards($("#grid"));
   $("#count").textContent =
     `${f.length} ${f.length === 1 ? "recipe" : "recipes"}${category === "All recipes" ? "" : " · " + category}`;
@@ -214,6 +293,7 @@ $("#search").oninput = (e) => {
   limit = 24;
   render();
 };
+$("#sort").onchange = e => {sortOrder=e.target.value;render();};
 $("#collection").onchange = (e) => {
   collection = e.target.value;
   if (collection !== "all" && !needMember()) {
@@ -264,7 +344,7 @@ async function load() {
     .join("");
   picks = [...recipes].sort(() => Math.random() - 0.5).slice(0, 4);
   await loadRatings();
-  await loadUser();
+  await Promise.all([loadUser(),nutrition.load()]);
   render();
   const id = new URLSearchParams(location.search).get("recipe");
   if (id) {
@@ -308,7 +388,7 @@ async function loadUser() {
       ? "Account"
       : "Sign in";
   updateLists();
-  if(member) await Promise.all([family.load(),loadRecipePhotos()]); else {family.reset();++photoGeneration;recipePhotos.clear();}
+  if(member) await Promise.all([family.load(),loadRecipePhotos(),loadMadeCounts()]); else {family.reset();++photoGeneration;recipePhotos.clear();madeCounts=new Map();}
 }
 function updateLists() {
   const old = $("#collection").value;
@@ -353,44 +433,127 @@ $$("[data-family-open]").forEach(b=>b.onclick=()=>openRecipe(recipes.find(x=>x.i
 $$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r);});
 }
 
-const editableFields=["author","title","description","category","ingredients","steps","link","notes","servings","prep_time","cook_time"];
+const editableFields=["title","description","category","ingredients","steps","link","notes","servings","prep_time","cook_time"];
+function canEditRecipe(r){return !!member && (family.isManager() || (r.contributor_id && r.contributor_id===family.myId()) || (r.created_by && r.created_by===session?.user?.id));}
+function contributorChoices(selected){
+ const people=family.profiles().slice().sort((a,b)=>{
+   const named=p=>/^[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]*(?:\s|$)/u.test((p.display_name||"").trim());
+   return Number(named(b))-Number(named(a))||a.display_name.localeCompare(b.display_name);
+ });
+ return '<option value="">Select a family member…</option>'+people.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===selected?'selected':'')+'>'+esc(p.display_name)+'</option>').join("")+'<option value="other">Other — type a name</option>';
+}
+function wireContributorSelect(form){
+ const select=form.querySelector('[name="contributor_id"]'),custom=form.querySelector('[name="manual_author"]');
+ if(!select||!custom)return;
+ const update=()=>{custom.hidden=select.value!=="other";custom.required=select.value==="other";};
+ select.onchange=update;update();
+}
+function contributorValues(form){
+ const selected=form.elements.namedItem("contributor_id").value;
+ const author=selected==="other"?form.elements.namedItem("manual_author").value.trim():selected?family.displayName(selected):"";
+ if(selected==="other"&&!author)throw Error("Enter a contributor name");
+ return {contributor_id:selected&&selected!=="other"?selected:null,author};
+}
+function attributionEditor(r){
+ if(!family.isManager()||authorName(r))return "";
+ return '<form id="quick-attribution" class="quick-attribution"><label for="quick-contributor">Who shared this recipe?</label><select id="quick-contributor" name="contributor_id">'+contributorChoices(r.contributor_id)+'</select><input name="manual_author" maxlength="200" placeholder="Enter contributor name" aria-label="Other contributor name" hidden><button type="submit" class="secondary">Save contributor</button></form>';
+}
 async function editRecipe(r){
- if(!family.isManager())return toast("Recipe editor required.");
- const people=family.profiles().filter(p=>p.id===r.contributor_id || (p.display_name?.trim() && /^[A-ZÀ-ÖØ-Þ]/u.test(p.display_name.trim()))).sort((a,b)=>a.display_name.localeCompare(b.display_name));
- const selected=r.contributor_id||"";
- show('<h2 id="dialog-title">Edit recipe</h2><p>Original credit: '+esc(r.author||"Unattributed")+'</p><form id="edit-recipe" class="form">'+editableFields.map(k=>'<label>'+(k==="author"?"Recipe contributor":esc(k.replaceAll("_"," ")))+(k==="author"?'<select id="contributor-family" aria-label="Family contributor"><option value="">Other contributor / enter a name below</option>'+people.map(p=>'<option '+(p.id===selected?'selected':'')+' value="'+esc(p.id)+'">'+esc(p.display_name)+'</option>').join("")+'</select><span>Or enter another contributor</span><input id="contributor-other" aria-label="Other contributor name" maxlength="200" value="'+esc(selected?"":r.author)+'">':k==="category"?'<select name="category">'+categories.map(c=>'<option '+(c===r.category?'selected':'')+'>'+esc(c)+'</option>').join("")+'</select>':'<textarea name="'+k+'" '+(k==="title"?'required':'')+'>'+esc(r[k])+'</textarea>')+'</label>').join("")+'<button type="submit" class="primary">Save changes</button></form>');
- const sync=()=>{$("#contributor-other").disabled=Boolean($("#contributor-family").value);};$("#contributor-family").onchange=sync;sync();
- $("#edit-recipe").onsubmit=async e=>{
- e.preventDefault();const button=e.target.querySelector("button");button.disabled=true;
- const id=$("#contributor-family").value||null;
- const name=id?family.displayName(id):$("#contributor-other").value.trim();
- const body={...Object.fromEntries(new FormData(e.target)),author:name,contributor_id:id};
- const {data,error}=await db.from("fk_recipes").update(body).eq("id",r.id).select().single();
- if(error){button.disabled=false;return toast(error.message);}
- recipes=recipes.map(x=>x.id===r.id?data:x);await family.load();render();openRecipe(data);toast("Recipe updated");
+ if(!canEditRecipe(r))return toast("You can edit your own recipes, or any recipe as an editor.");
+ const manager=family.isManager();
+ const authorField=manager?'<fieldset class="contributor-fieldset"><legend>Recipe contributor</legend><select name="contributor_id">'+contributorChoices(r.contributor_id)+'</select><input name="manual_author" maxlength="200" placeholder="Another contributor name" value="'+esc(r.contributor_id?"":r.author)+'" hidden></fieldset>':"";
+ const fields=editableFields.map(k=>'<label>'+esc(k.replaceAll("_"," "))+(k==="category"?'<select name="category">'+categories.map(c=>'<option '+(c===r.category?'selected':'')+'>'+esc(c)+'</option>').join("")+'</select>':'<textarea name="'+k+'" '+(k==="title"?"required":"")+'>'+esc(r[k])+'</textarea>')+'</label>').join("");
+ show('<h2 id="dialog-title">Edit recipe</h2><p class="muted">Changes are saved to recipe revision history.</p><form id="edit-recipe" class="form">'+authorField+fields+'<button type="submit" class="primary">Save changes</button></form>');
+ const form=$("#edit-recipe");
+ if(manager)wireContributorSelect(form);
+ form.onsubmit=async e=>{
+  e.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;
+  try{
+   const values={...Object.fromEntries(new FormData(form))};
+   delete values.manual_author;delete values.contributor_id;
+   if(manager&&form.elements.namedItem("contributor_id").value)Object.assign(values,contributorValues(form));
+   const {data,error}=await db.from("fk_recipes").update(values).eq("id",r.id).select().single();
+   if(error)throw error;
+   recipes=recipes.map(x=>x.id===r.id?data:x);
+   await family.load();render();close();openRecipe(data);toast("Recipe updated");
+   if(r.ingredients!==data.ingredients||r.servings!==data.servings)nutrition.calculate(data).then(()=>toast("Nutrition calculation updated")).catch(e=>console.warn("Nutrition update unavailable:",e.message));
+  }catch(err){toast(err.message);button.disabled=false;}
  };
 }
 
 async function revisionHistory(r){
  const {data,error}=await db.from("fk_recipe_revisions").select("*").eq("recipe_id",r.id).order("edited_at",{ascending:false});if(error)return toast(error.message);
- show('<h2 id="dialog-title">Revision history</h2>'+data.map(v=>'<details><summary>'+esc(v.editor_name)+' · '+esc(new Date(v.edited_at).toLocaleString())+'</summary>'+editableFields.map(k=>'<p><strong>'+esc(k)+'</strong><br>'+esc(v.previous_values[k])+'</p>').join("")+(family.isManager()?'<button data-restore="'+v.id+'">Restore this version</button>':'')+'</details>').join("")+(data.length?'':'<p>No edits yet.</p>')+'<button id="back-recipe">Back to recipe</button>');
- $("#back-recipe").onclick=()=>openRecipe(r);$$("[data-restore]").forEach(b=>b.onclick=async()=>{if(!confirm("Restore this version?"))return;const {error}=await db.rpc("fk_restore_recipe",{revision_id:Number(b.dataset.restore)});if(error)return toast(error.message);const result=await db.from("fk_recipes").select("*").eq("id",r.id).single();if(result.error)return toast(result.error.message);recipes=recipes.map(x=>x.id===r.id?result.data:x);render();openRecipe(result.data);});
+ show('<h2 id="dialog-title">Revision history</h2>'+data.map(v=>'<details><summary>'+esc(v.editor_name)+' · '+esc(new Date(v.edited_at).toLocaleString())+'</summary>'+editableFields.map(k=>'<p><strong>'+esc(k)+'</strong><br>'+esc(v.previous_values[k])+'</p>').join("")+(canEditRecipe(r)?'<button data-restore="'+v.id+'">Restore this version</button>':'')+'</details>').join("")+(data.length?'':'<p>No edits yet.</p>')+'<button id="back-recipe">Back to recipe</button>');
+ $("#back-recipe").onclick=()=>openRecipe(r);$$("[data-restore]").forEach(b=>b.onclick=async()=>{if(!confirm("Restore this version?"))return;const {error}=await db.rpc("fk_restore_recipe",{revision_id:Number(b.dataset.restore)});if(error)return toast(error.message);const result=await db.from("fk_recipes").select("*").eq("id",r.id).single();if(result.error)return toast(result.error.message);recipes=recipes.map(x=>x.id===r.id?result.data:x);render();close();openRecipe(result.data);});
 }
-async function cookingPosts(r){
- const {data,error}=await db.from("fk_cooking_posts").select("*").eq("recipe_id",r.id).order("created_at",{ascending:false});if(error)return toast(error.message);
- show('<h2 id="dialog-title">Around our table</h2><form id="cook-post" class="form"><label>Share<select name="kind"><option value="made">Made it!</option><option value="tip">Cooking tip</option><option value="memory">Family memory</option></select></label><label>Note<textarea name="body" maxlength="4000"></textarea></label><label>Photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label><button class="primary">Share</button></form><div id="cook-gallery"></div><button id="back-recipe">Back to recipe</button>');
- $("#back-recipe").onclick=()=>openRecipe(r);const gallery=$("#cook-gallery");for(const p of data){const el=document.createElement("article");el.innerHTML='<h3>'+esc(p.kind==="made"?"Made it!":p.kind==="tip"?"Cooking tip":"Family memory")+'</h3><p>'+esc(p.body)+'</p><small>'+esc(new Date(p.created_at).toLocaleDateString())+'</small>';gallery.append(el);if(p.photo_path){const {data:s}=await db.storage.from("family-kitchen-uploads").createSignedUrl(p.photo_path,600);if(s){const img=document.createElement("img");img.src=s.signedUrl;img.alt="Family cooking photo";img.style.maxWidth="100%";el.append(img)}}}
- $("#cook-post").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;let path=null;try{const f=new FormData(e.target),file=f.get("photo");if(file?.size){const bmp=await createImageBitmap(file);const scale=Math.min(1,1400/Math.max(bmp.width,bmp.height));const c=document.createElement("canvas");c.width=Math.max(1,Math.round(bmp.width*scale));c.height=Math.max(1,Math.round(bmp.height*scale));c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);bmp.close();const blob=await new Promise(resolve=>c.toBlob(resolve,"image/jpeg",.8));path=session.user.id+"/"+crypto.randomUUID()+".jpg";const u=await db.storage.from("family-kitchen-uploads").upload(path,blob);if(u.error)throw u.error;}const p=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:f.get("kind"),body:f.get("body"),photo_path:path});if(p.error)throw p.error;await loadRecipePhotos();render();cookingPosts(r);}catch(err){toast(err.message);b.disabled=false;}};
+async function madeIt(r){
+ if(!needMember())return;
+ show('<h2 id="dialog-title">Made It! 🍳</h2><p class="muted">Share your version with the family. Photos, comments and a rating are all optional.</p><form id="made-it-form" class="form"><fieldset class="made-rating"><legend>How did it turn out?</legend><input type="hidden" name="stars" value=""><div id="made-stars" class="made-stars" role="group" aria-label="Rate this recipe">'+[1,2,3,4,5].map(n=>'<button type="button" data-made-star="'+n+'" aria-label="'+n+' star'+(n===1?'':'s')+'" aria-pressed="false">☆</button>').join("")+'</div></fieldset><label>Upload photos <span class="muted">(up to 5)</span><input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp"></label><label>Comments or substitutions<textarea name="body" maxlength="4000" placeholder="What did you think? Did you change anything?"></textarea></label><button type="submit" class="primary">Submit Made It!</button><p id="made-status" class="muted" aria-live="polite"></p></form>');
+ const form=$("#made-it-form"),field=form.elements.namedItem("stars");
+ form.querySelectorAll("[data-made-star]").forEach(b=>b.onclick=()=>{
+  field.value=b.dataset.madeStar;
+  form.querySelectorAll("[data-made-star]").forEach(star=>{
+   const filled=Number(star.dataset.madeStar)<=Number(field.value);
+   star.textContent=filled?"★":"☆";star.setAttribute("aria-pressed",star===b?"true":"false");
+  });
+ });
+ form.onsubmit=async e=>{
+  e.preventDefault();const button=form.querySelector('[type="submit"]');button.disabled=true;
+  const status=$("#made-status"),uploaded=[];
+  try{
+   const files=[...form.elements.namedItem("photos").files];
+   if(files.length>5)throw Error("Choose up to five photos.");
+   for(const file of files){
+    if(!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("Use a JPG, PNG or WebP photo.");
+    if(file.size>10*1024*1024)throw Error("Each photo must be 10 MB or smaller.");
+    status.textContent="Uploading photo "+(uploaded.length+1)+" of "+files.length+"…";
+    const bmp=await createImageBitmap(file);
+    const scale=Math.min(1,1400/Math.max(bmp.width,bmp.height));
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(bmp.width*scale));
+    canvas.height=Math.max(1,Math.round(bmp.height*scale));
+    canvas.getContext("2d").drawImage(bmp,0,0,canvas.width,canvas.height);bmp.close();
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.82));
+    if(!blob)throw Error("Could not prepare photo");
+    const path=session.user.id+"/"+crypto.randomUUID()+".jpg";
+    const upload=await db.storage.from("family-kitchen-uploads").upload(path,blob,{contentType:"image/jpeg"});
+    if(upload.error)throw upload.error;
+    uploaded.push(path);
+   }
+   status.textContent="Saving to your family recipe box…";
+   const body=form.elements.namedItem("body").value.trim(),stars=Number(field.value)||null;
+   // One database insert makes the cooking post and accompanying photo metadata atomic.
+   const posts=[{recipe_id:r.id,kind:"made",body,photo_path:uploaded[0]||null},
+     ...uploaded.slice(1).map(path=>({recipe_id:r.id,kind:"photo",body:"",photo_path:path}))];
+   const postResult=await db.from("fk_cooking_posts").insert(posts);
+   if(postResult.error)throw postResult.error;
+   if(stars){
+    const rating=await db.from("fk_ratings").upsert({user_id:session.user.id,recipe_id:r.id,stars});
+    if(rating.error)toast("Made It! saved, but your rating could not be saved: "+rating.error.message);
+   }
+   await Promise.all([loadRecipePhotos(),loadRatings(),loadMadeCounts(),family.load()]);
+   render();closeAll();steamRecipeCard(r.id);toast("Made It! Your family recipe box has been updated.");
+  }catch(error){
+   // Uploaded objects that are not referenced by a saved post may safely be removed.
+   const saved=await db.from("fk_cooking_posts").select("photo_path").eq("recipe_id",r.id).in("photo_path",uploaded.length?uploaded:["__none__"]);
+   const used=new Set((saved.data||[]).map(row=>row.photo_path));
+   const unused=uploaded.filter(path=>!used.has(path));
+   if(unused.length)await db.storage.from("family-kitchen-uploads").remove(unused);
+   status.textContent=error.message;button.disabled=false;
+  }
+ };
 }
-async function exportRecipes(){if(member?.role!=="admin")return;let rows=[];for(let i=0;;i+=500){const {data,error}=await db.from("fk_recipes").select("*").order("id").range(i,i+499);if(error)return toast(error.message);rows.push(...data);if(data.length<500)break;}const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="family-kitchen-recipes.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+async function exportRecipes(){if(!family.isManager())return;let rows=[];for(let i=0;;i+=500){const {data,error}=await db.from("fk_recipes").select("*").order("id").range(i,i+499);if(error)return toast(error.message);rows.push(...data);if(data.length<500)break;}const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="family-kitchen-recipes.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 function openRecipe(r) {
+  if(!r)return;
+  if(panelRecipe&&dialog.open){dialogStack=[];dialog.close();}
   current = r;
   const ingredients = r.ingredients?.split("\n").filter((x) => x.trim()) || [],
     steps = r.steps?.split("\n").filter((x) => x.trim()) || [],
     url = safeUrl(r.link);
   show(
-    `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" data-photo-fallback="${esc(categoryImage(r))}"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${authorName(r) ? `<p class="attribution">${family.recipeAuthor(r)}</p>` : ""}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}${[
+    `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" data-photo-fallback="${esc(categoryImage(r))}"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${authorName(r) ? `<p class="attribution">${family.recipeAuthor(r)}</p>` : ""}${attributionEditor(r)}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}${[
       r.servings && "Serves " + r.servings,
       r.prep_time && "Prep: " + r.prep_time,
       r.cook_time && "Cook: " + r.cook_time,
@@ -399,10 +562,38 @@ function openRecipe(r) {
       .map((x) => `<span>${esc(x)} · </span>`)
       .join(
         "",
-      )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div><section class="rating-controls"><h3>How did it turn out?</h3><p class="muted">${ratings[r.id] ? `${ratings[r.id].average} out of 5 · ${ratings[r.id].votes} family ratings` : "Be the first to rate this recipe."}</p><div class="stars" role="group" aria-label="Rate this recipe">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" aria-label="Rate ${n} out of 5" aria-pressed="${ownRatings.find((x) => x.recipe_id === r.id)?.stars === n}">${n <= (ownRatings.find((x) => x.recipe_id === r.id)?.stars || 0) ? "★" : "☆"}</button>`).join("")}</div></section></article>`,
-  );
+      )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
+    {recipe:true});
   bindPhotoFallback($("#dialog-body"));
-  if(member){$("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));const actions=$(".recipe-detail .actions");for(const [label,fn] of [...(member.role==="admin"||member.can_edit_recipes?[["Edit recipe",()=>editRecipe(r)]]:[]),["Mark as made ✓",async()=>{const {error}=await db.from("fk_cooking_posts").insert({recipe_id:r.id,kind:"made",body:""});if(error)return toast(error.message);await family.load();openRecipe(r);toast("Added to your Made it! history");}],["Revision history",()=>revisionHistory(r)],["Around our table",()=>cookingPosts(r)]]){const b=document.createElement("button");b.className="secondary";b.textContent=label;b.onclick=fn;actions.append(b);}}
+  if(member)document.querySelectorAll("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));
+  const actions=$(".recipe-detail .actions");
+  if(member){
+   for(const [label,fn,kind] of [
+    ["🍳 Made It!",()=>madeIt(r),"primary"],
+    ...(canEditRecipe(r)?[["Edit recipe",()=>editRecipe(r),"secondary"]]:[]),
+    ["Revision history",()=>revisionHistory(r),"secondary"]
+   ]){
+    const b=document.createElement("button");b.type="button";b.className=kind;b.textContent=label;b.onclick=fn;if(label==="Revision history")actions.append(b);else actions.insertBefore(b,actions.querySelector("#save-list"));
+   }
+  }
+  const expand=document.createElement("button");expand.type="button";expand.className="secondary panel-expand";
+  expand.textContent="⛶ Full screen";expand.setAttribute("aria-label","Expand recipe to full screen");
+  expand.onclick=()=>{panelExpanded=!panelExpanded;dialog.classList.toggle("panel-expanded",panelExpanded);expand.textContent=panelExpanded?"↙ Side panel":"⛶ Full screen";};
+  $(".recipe-detail").prepend(expand);
+  const quick=$("#quick-attribution");
+  if(quick){
+   wireContributorSelect(quick);
+   quick.onsubmit=async e=>{
+    e.preventDefault();const b=quick.querySelector('button[type="submit"]');b.disabled=true;
+    try{
+     const values=contributorValues(quick);
+     const {data,error}=await db.from("fk_recipes").update(values).eq("id",r.id).select().single();
+     if(error)throw error;
+     recipes=recipes.map(x=>x.id===r.id?data:x);
+     await family.load();render();closeAll();openRecipe(data);toast("Recipe contributor saved");
+    }catch(error){toast(error.message);b.disabled=false;}
+   };
+  }
   $("#print").onclick = () => window.print();
   $("#share").onclick = async () => {
     const u = new URL(location.href);
@@ -447,11 +638,24 @@ function openRecipe(r) {
   );
 }
 const $$ = (s) => [...document.querySelectorAll(s)];
+async function backfillNutrition(){
+ if(!family.isManager())return toast("Editor permission required");
+ show('<h2 id="dialog-title">Canadian nutrition backfill</h2><p class="muted">Calculate estimates from the official Health Canada Canadian Nutrient File. Incomplete recipes are flagged instead of guessed. You can continue browsing after this completes.</p><p id="nutrition-progress" role="status">Preparing nutrition estimates…</p><button id="nutrition-stop" class="secondary">Return to My Kitchen</button>');
+ $("#nutrition-stop").onclick=()=>account();
+ const output=$("#nutrition-progress");
+ try{
+  const summary=await nutrition.backfill(recipes,({done,failed,skipped,total})=>{
+   if(output.isConnected)output.textContent="Processed "+done+" of "+total+" · "+skipped+" already current · "+failed+" failed";
+  });
+  if(output.isConnected)output.textContent="Finished: "+summary.done+" processed, "+summary.skipped+" unchanged, "+summary.failed+" failed.";
+  toast("Canadian nutrition backfill finished");
+ }catch(error){if(output.isConnected)output.textContent="Nutrition backfill unavailable: "+error.message;}
+}
 function account() {
   current = null;
   if (session) {
     show(
-      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="members" class="secondary">Manage family members</button></p>' : ""}${member?.role === "admin" ? '<p><button id="export-recipes" class="secondary">Export recipes</button></p>' : ""}<p><button id="logout" class="secondary">Sign out</button></p>`,
+      `<h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p>${member ? '<p>Your stars and personal lists sync when you sign in on another device.</p><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="members" class="secondary">Manage family members</button> <button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button></p>' : ""}${(member?.role === "admin" || member?.can_edit_recipes) ? '<p><button id="export-recipes" class="secondary">Export recipes</button></p>' : ""}<p><button id="logout" class="secondary">Sign out</button></p>`,
     );
     $("#logout").onclick = async () => {
       await db.auth.signOut();
@@ -466,6 +670,7 @@ function account() {
     $("#my-profile")?.addEventListener("click",()=>family.openProfile(family.myId()));
     $("#family-collections")?.addEventListener("click",()=>familyCollections());
     $("#members")?.addEventListener("click", manageMembers);
+    $("#backfill-nutrition")?.addEventListener("click", backfillNutrition);
     return;
   }
   show(
@@ -562,43 +767,61 @@ function saveToList(r) {
   );
 }
 async function manageMembers() {
-  const { data, error } = await db
-    .from("fk_members")
-    .select("*")
-    .order("created_at");
-  if (error) return toast(error.message);
-  show(
-    `<h2 id="dialog-title">Family Kitchen members</h2><p>Invite family members here without giving them access to Stream North. Existing account holders can use their current login.</p><form id="member-form" class="form"><label>Family member name<input name="display_name" maxlength="200" required></label><label>Family member's email<input name="email" type="email" required></label><button class="primary">Add family member</button></form><div id="invite-result" role="status"></div>${data.map((m) => {const p=family.profileForMember(m);return `<div class="list-row membership"><span class="membership-identity">${p?family.avatar(p,"tiny"):""}<span>${esc(p?.display_name||m.display_name || m.email)} · ${esc(m.role === "admin" ? "Owner" : m.can_edit_recipes ? "Editor" : "Member")}<small>${esc(family.foodieLabel(p?.id))}</small><small>${esc(m.email)}</small></span></span>${p?`<button data-member-profile="${esc(p.id)}">View profile</button>`:""}${m.role !== "admin" && (member.role==="admin" || !m.can_edit_recipes) ? `<button data-remove-member="${esc(m.email)}">Remove access</button>` : ""}</div>`}).join("")}`,
-  );
-  $("#member-form").onsubmit = async (e) => {
-    e.preventDefault();
-    const button = e.target.querySelector("button");
-    button.disabled = true;
-    const { data, error } = await db.functions.invoke("fk-invite", {
-      body: { email: e.target.elements.namedItem("email").value.trim().toLowerCase(), display_name: e.target.elements.namedItem("display_name").value.trim() },
-    });
-    button.disabled = false;
-    if (error || data?.error) return toast(data?.error || error.message);
-    $("#invite-result").innerHTML = data.link
-      ? `<p class="notice">Share this private, one-use invitation with this family member. Do not post it publicly.</p><label>Invitation link<input id="invite-link" readonly value="${esc(data.link)}" style="width:100%"></label><button id="copy-invite" class="secondary">Copy invitation</button>`
-      : `<p class="notice">${esc(data.message)}</p>`;
-    $("#copy-invite")?.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(data.link);
-      toast("Private invitation copied");
-    });
-  };
-  $$("[data-member-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.memberProfile));
-  $$("[data-remove-member]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const { error } = await db
-          .from("fk_members")
-          .delete()
-          .eq("email", b.dataset.removeMember);
-        if (error) return toast(error.message);
-        manageMembers();
-      }),
-  );
+ if(!family.isManager())return toast("Family editor access required.");
+ const {data,error}=await db.from("fk_members").select("*").order("created_at");
+ if(error)return toast(error.message);
+ const validName=m=>{
+   const profile=family.profileForMember(m);
+   const name=String(m.display_name||profile?.display_name||"").trim();
+   return /^[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]*(?:\s|$)/u.test(name)&&name.toLowerCase()!==m.email.split("@")[0].toLowerCase();
+ };
+ const named=(data||[]).filter(validName).sort((a,b)=>(a.display_name||family.profileForMember(a)?.display_name||"").localeCompare(b.display_name||family.profileForMember(b)?.display_name||""));
+ const pending=(data||[]).filter(m=>!validName(m)).sort((a,b)=>a.email.localeCompare(b.email));
+ const memberRow=m=>{
+   const profile=family.profileForMember(m);
+   const name=validName(m)?m.display_name||profile?.display_name:m.email.split("@")[0];
+   const role=m.role==="admin"?"Owner":m.can_edit_recipes?"Editor":"Member";
+   return '<article class="member-row"><div class="membership-identity">'+(profile?family.avatar(profile,"tiny"):'<span class="family-avatar placeholder tiny">?</span>')+'<div class="member-name"><strong>'+esc(name)+'</strong><small>'+esc(m.email)+'</small><small>'+esc(family.foodieLabel(profile?.id))+'</small></div></div><div class="member-controls">'+(m.role==="admin"?'<span class="member-owner">Owner · protected</span>':'<label class="role-label">Access<select data-member-role="'+esc(m.email)+'" aria-label="Change access for '+esc(name)+'"><option value="member" '+(!m.can_edit_recipes?"selected":"")+'>Member</option><option value="editor" '+(m.can_edit_recipes?"selected":"")+'>Editor</option></select></label><button class="secondary" data-invite-member="'+esc(m.email)+'">Send magic link</button><button class="secondary" data-remove-member="'+esc(m.email)+'">Remove access</button>')+(profile?'<button class="secondary" data-member-profile="'+esc(profile.id)+'">View profile</button>':"")+'</div></article>';
+ };
+ show('<h2 id="dialog-title">Manage family</h2><p class="muted">Editors can invite members, change access and manage family profiles. Owner access is protected.</p><form id="member-form" class="form member-invite"><label>Member email<input name="email" type="email" required autocomplete="off"></label><label>Name (optional)<input name="display_name" maxlength="120" placeholder="They can fill this out later"></label><button type="submit" class="primary">Add member & generate link</button></form><div id="invite-result" role="status" aria-live="polite"></div><div class="member-list">'+named.map(memberRow).join("")+'</div><details class="pending-members"><summary>Profiles awaiting setup ('+pending.length+')</summary><p class="muted">These members will appear in the family directory after adding their first name.</p><div class="member-list">'+pending.map(memberRow).join("")+'</div></details>');
+ const result=$("#invite-result");
+ function displayLink(link,message){
+  result.innerHTML=link?'<p class="notice">'+esc(message||"Share this one-use private link with your family member.")+'</p><label>Private magic link<input id="invite-link" readonly value="'+esc(link)+'"></label><div class="actions"><button id="copy-invite" class="secondary">Copy link</button><button id="send-invite" class="secondary">Send by email</button></div>':'<p class="notice">'+esc(message||"Member updated")+'</p>';
+  $("#copy-invite")?.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(link);toast("Invitation link copied");}catch{toast("Select the link above to copy it.");}});
+  $("#send-invite")?.addEventListener("click",()=>{location.href="mailto:?subject="+encodeURIComponent("You're invited to The Family Kitchen")+"&body="+encodeURIComponent("Here is your private Family Kitchen sign-in link:\n"+link+"\n\nPlease keep this link private.");});
+ }
+ async function invite(email,name=""){
+  const {data,error}=await db.functions.invoke("fk-invite",{body:{email,display_name:name}});
+  if(error||data?.error)throw Error(data?.error||error.message);
+  displayLink(data?.link,data?.message);
+  return data;
+ }
+ $("#member-form").onsubmit=async e=>{
+  e.preventDefault();const b=e.target.querySelector('button[type="submit"]');b.disabled=true;
+  try{
+   const email=e.target.elements.namedItem("email").value.trim().toLowerCase();
+   const name=e.target.elements.namedItem("display_name").value.trim();
+   await invite(email,name);toast("Invitation generated");await family.load();
+  }catch(error){toast(error.message);}finally{b.disabled=false;}
+ };
+ document.querySelectorAll("[data-member-role]").forEach(el=>el.onchange=async()=>{
+  const email=el.dataset.memberRole,previous=el.value==="editor"?"member":"editor";
+  el.disabled=true;
+  const {error}=await db.from("fk_members").update({can_edit_recipes:el.value==="editor"}).eq("email",email);
+  if(error){el.value=previous;toast(error.message);el.disabled=false;return;}
+  toast("Access level updated");await loadUser();await family.load();close();manageMembers();
+ });
+ document.querySelectorAll("[data-invite-member]").forEach(el=>el.onclick=async()=>{
+  el.disabled=true;
+  try{await invite(el.dataset.inviteMember);toast("Magic link ready to share");}catch(error){toast(error.message);}finally{el.disabled=false;}
+ });
+ document.querySelectorAll("[data-member-profile]").forEach(el=>el.onclick=()=>family.openProfile(el.dataset.memberProfile));
+ document.querySelectorAll("[data-remove-member]").forEach(el=>el.onclick=async()=>{
+  if(!confirm("Remove this family member's access? Their shared recipes will stay in the cookbook."))return;
+  const {error}=await db.from("fk_members").delete().eq("email",el.dataset.removeMember);
+  if(error)return toast(error.message);
+  await family.load();close();manageMembers();
+ });
 }
 let submission = {};
 $("#add").onclick = () => {
@@ -795,6 +1018,7 @@ function submissionForm(mode) {
         .single();
       if (error) throw error;
       recipes.unshift(result);
+      nutrition.calculate(result).catch(error=>console.warn("Nutrition calculation unavailable:",error.message));
       await family.load();
       render();
       close();
@@ -853,12 +1077,14 @@ load()
 async function acceptInvite() {
   const url = new URL(location.href);
   const token = url.searchParams.get("invite_token");
+  const inviteType = url.searchParams.get("invite_type")==="magiclink"?"magiclink":"invite";
   if (!token) return;
   url.searchParams.delete("invite_token");
+  url.searchParams.delete("invite_type");
   history.replaceState(null, "", url);
   const { error } = await db.auth.verifyOtp({
     token_hash: token,
-    type: "invite",
+    type: inviteType,
   });
   if (error) {
     toast("Invitation unavailable or expired. Ask Crystal for a new link.");
@@ -866,6 +1092,7 @@ async function acceptInvite() {
   }
   await loadUser();
   render();
+  if(inviteType==="magiclink"){toast("Signed in to Family Kitchen");return;}
   show(
     '<h2 id="dialog-title">Welcome to Family Kitchen</h2><p>Choose your password to finish setting up your account.</p><form id="set-password" class="form"><label>Password<input type="password" name="password" required minlength="8" autocomplete="new-password"></label><button class="primary">Save password</button></form>',
   );

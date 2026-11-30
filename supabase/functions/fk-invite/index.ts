@@ -33,52 +33,45 @@ Deno.serve(async (req: Request) => {
     return reply({ error: "Invalid session" }, 401);
   const { data: member, error: memberError } = await admin
     .from("fk_members")
-    .select("role")
+    .select("role,can_edit_recipes")
     .eq("email", user.email.toLowerCase())
     .maybeSingle();
   if (memberError)
     return reply({ error: "Membership service temporarily unavailable" }, 503);
-  if (member?.role !== "admin")
-    return reply({ error: "Family Kitchen admin access required" }, 403);
+  if (member?.role !== "admin" && !member?.can_edit_recipes)
+    return reply({ error: "Family editor access required" }, 403);
   try {
-    const { email: raw } = await req.json();
+    const { email: raw, display_name: displayName } = await req.json();
     const email = String(raw || "")
       .trim()
       .toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
       return reply({ error: "Enter a valid email address" }, 400);
-    const { data: existing } = await admin
-      .from("fk_members")
-      .select("role")
-      .eq("email", email)
-      .maybeSingle();
-    if (existing?.role === "admin")
-      return reply({ error: "This email is already an administrator" }, 400);
-    const { error } = await admin
-      .from("fk_members")
-      .upsert({ email, role: "member" });
-    if (error) throw error;
-    const { data, error: inviteError } = await admin.auth.admin.generateLink({
-      type: "invite",
-      email,
-    });
-    if (inviteError) {
-      if (
-        /already.*(registered|exists)|email.*exists/i.test(inviteError.message)
-      )
-        return reply({
-          existing: true,
-          message:
-            "Added to Family Kitchen. They can sign in with their existing account.",
-        });
-      throw inviteError;
+    const { data: existing, error: existingError } = await admin
+      .from("fk_members").select("role,can_edit_recipes").eq("email", email).maybeSingle();
+    if(existingError)throw existingError;
+    if(existing?.role==="admin")return reply({error:"Owner access is protected"},403);
+    if(!existing){
+      const {error}=await admin.from("fk_members").insert({
+        email,role:"member",display_name:String(displayName||"").trim()||null
+      });
+      if(error)throw error;
     }
+    let type: "invite" | "magiclink" = "invite";
+    let {data,error: inviteError}=await admin.auth.admin.generateLink({type,email});
+    if(inviteError && /already.*(registered|exists)|email.*exists|user.*registered/i.test(inviteError.message)){
+      type="magiclink";
+      const retry=await admin.auth.admin.generateLink({type,email});
+      data=retry.data;inviteError=retry.error;
+    }
+    if(inviteError)throw inviteError;
     const link = new URL(origin);
     link.searchParams.set("invite_token", data.properties.hashed_token);
+    link.searchParams.set("invite_type", type);
     return reply({
       link: link.href,
       message:
-        "Share this private, one-use invitation with this family member. It expires automatically.",
+        "Share this private, one-use sign-in link with this family member. It expires automatically.",
     });
   } catch (e) {
     return reply(
