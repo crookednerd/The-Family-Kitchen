@@ -1,0 +1,49 @@
+name: Install approved Family Kitchen logo
+on:
+  push:
+    paths:
+      - .github/workflows/install-family-kitchen-logo.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download verified artwork and optimize for the website
+        run: |
+          python -m pip install --disable-pip-version-check Pillow==11.3.0
+          python - <<'PY'
+          from urllib.request import Request, urlopen
+          from io import BytesIO
+          from PIL import Image
+          from hashlib import sha256
+          from pathlib import Path
+
+          url = "https://v3b.fal.media/files/b/0ab47e6c/4XZN6CCxByvfGNYhq0TvY_38377AB5-BDE3-4DD3-A195-846EC2F2AA6F.jpeg"
+          request = Request(url, headers={"User-Agent": "FamilyKitchenLogoInstaller/1.0"})
+          with urlopen(request, timeout=45) as response:
+              source = response.read(1000000)
+          actual = sha256(source).hexdigest()
+          expected = "3dd535fa5da8786cf807014e03ce42fd46e974f3e7d9f48c84d567fefe865921"
+          if actual != expected:
+              raise ValueError("Source logo SHA256 mismatch; refusing to publish")
+          im = Image.open(BytesIO(source)).convert("RGB")
+          width = 1200
+          image = im.resize((width, round(im.height * width / im.width)), Image.Resampling.LANCZOS)
+          dest = Path("public/images/the-family-kitchen-approved-logo.webp")
+          image.save(dest, format="WEBP", quality=83, method=6)
+          print(f"Optimized original logo: {dest} ({dest.stat().st_size} bytes)")
+          if dest.stat().st_size > 100000:
+              raise ValueError("Logo exceeds web size budget")
+          PY
+      - name: Save optimized asset in GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/images/the-family-kitchen-approved-logo.webp
+          if ! git diff --cached --quiet; then
+            git commit -m "Store approved optimized Family Kitchen logo locally"
+            git push
+          fi
