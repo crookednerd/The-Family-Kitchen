@@ -325,8 +325,8 @@ async function familyCollections(r=null){
 const {data,error}=await db.from("fk_family_collections").select("id,name,fk_family_collection_recipes(recipe_id)").order("name");if(error)return toast(error.message);
 show('<h2 id="dialog-title">Family collections</h2><form id="family-create" class="form"><label>New collection<input name="name" maxlength="80" required></label><button class="primary">Create</button></form>'+data.map(c=>'<details><summary>'+esc(c.name)+' ('+c.fk_family_collection_recipes.length+')</summary>'+c.fk_family_collection_recipes.map(x=>{const recipe=recipes.find(y=>y.id===x.recipe_id);return recipe?'<p><button class="text-btn" data-family-open="'+esc(recipe.id)+'">'+esc(recipe.title)+'</button></p>':''}).join("")+(r?'<button class="secondary" data-family-add="'+esc(c.id)+'">Add this recipe</button>':'')+'</details>').join(""));
 $("#family-create").onsubmit=async e=>{e.preventDefault();const {error}=await db.from("fk_family_collections").insert({name:new FormData(e.target).get("name").trim()});if(error)return toast(error.message);familyCollections(r);};
-$("[data-family-open]").forEach(b=>b.onclick=()=>openRecipe(recipes.find(x=>x.id===b.dataset.familyOpen)));
-$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r);});
+$$("[data-family-open]").forEach(b=>b.onclick=()=>openRecipe(recipes.find(x=>x.id===b.dataset.familyOpen)));
+$$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r);});
 }
 
 const editableFields=["title","description","category","ingredients","steps","link","notes","servings","prep_time","cook_time"];
@@ -337,7 +337,7 @@ function editRecipe(r){
 async function revisionHistory(r){
  const {data,error}=await db.from("fk_recipe_revisions").select("*").eq("recipe_id",r.id).order("edited_at",{ascending:false});if(error)return toast(error.message);
  show('<h2 id="dialog-title">Revision history</h2>'+data.map(v=>'<details><summary>'+esc(v.editor_name)+' · '+esc(new Date(v.edited_at).toLocaleString())+'</summary>'+editableFields.map(k=>'<p><strong>'+esc(k)+'</strong><br>'+esc(v.previous_values[k])+'</p>').join("")+(member.role==="admin"?'<button data-restore="'+v.id+'">Restore this version</button>':'')+'</details>').join("")+(data.length?'':'<p>No edits yet.</p>')+'<button id="back-recipe">Back to recipe</button>');
- $("#back-recipe").onclick=()=>openRecipe(r);$("[data-restore]").forEach(b=>b.onclick=async()=>{if(!confirm("Restore this version?"))return;const {error}=await db.rpc("fk_restore_recipe",{revision_id:Number(b.dataset.restore)});if(error)return toast(error.message);const result=await db.from("fk_recipes").select("*").eq("id",r.id).single();if(result.error)return toast(result.error.message);recipes=recipes.map(x=>x.id===r.id?result.data:x);render();openRecipe(result.data);});
+ $("#back-recipe").onclick=()=>openRecipe(r);$$("[data-restore]").forEach(b=>b.onclick=async()=>{if(!confirm("Restore this version?"))return;const {error}=await db.rpc("fk_restore_recipe",{revision_id:Number(b.dataset.restore)});if(error)return toast(error.message);const result=await db.from("fk_recipes").select("*").eq("id",r.id).single();if(result.error)return toast(result.error.message);recipes=recipes.map(x=>x.id===r.id?result.data:x);render();openRecipe(result.data);});
 }
 async function cookingPosts(r){
  const {data,error}=await db.from("fk_cooking_posts").select("*").eq("recipe_id",r.id).order("created_at",{ascending:false});if(error)return toast(error.message);
