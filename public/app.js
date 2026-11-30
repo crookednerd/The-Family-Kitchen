@@ -47,7 +47,8 @@ function toast(t) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $("#toast").classList.remove("visible"), 5000);
 }
-function show(html,{recipe=false}={}) {
+function show(html,{recipe=false,root=false}={}) {
+  if(root)closeAll();
   lastFocus=document.activeElement;
   const body=$("#dialog-body");
   if(dialog.open&&body.childNodes.length){
@@ -562,23 +563,27 @@ function openRecipe(r) {
       .map((x) => `<span>${esc(x)} · </span>`)
       .join(
         "",
-      )}${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
+      )}<div class="recipe-primary-actions" id="recipe-primary-actions"></div>${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
     {recipe:true});
   bindPhotoFallback($("#dialog-body"));
   if(member)document.querySelectorAll("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));
   const actions=$(".recipe-detail .actions");
+  const primaryActions=$("#recipe-primary-actions");
   if(member){
-   for(const [label,fn,kind] of [
-    ["🍳 Made It!",()=>madeIt(r),"primary"],
-    ...(canEditRecipe(r)?[["Edit recipe",()=>editRecipe(r),"secondary"]]:[]),
-    ["Revision history",()=>revisionHistory(r),"secondary"]
-   ]){
-    const b=document.createElement("button");b.type="button";b.className=kind;b.textContent=label;b.onclick=fn;if(label==="Revision history")actions.append(b);else actions.insertBefore(b,actions.querySelector("#save-list"));
-   }
+    const makeAction=(label,fn,kind)=>{const b=document.createElement("button");b.type="button";b.className=kind;b.textContent=label;b.onclick=fn;return b;};
+    primaryActions.append(
+      makeAction("🍳 Made It!",()=>madeIt(r),"primary"),
+      makeAction("♡ Save to list",()=>saveToList(r),"secondary")
+    );
+    $("#save-list").remove();
+    if(canEditRecipe(r))actions.prepend(makeAction("Edit recipe",()=>editRecipe(r),"secondary"));
+    actions.append(makeAction("Revision history",()=>revisionHistory(r),"secondary"));
+  } else {
+    primaryActions.append(actions.querySelector("#save-list"));
   }
   const expand=document.createElement("button");expand.type="button";expand.className="secondary panel-expand";
   expand.textContent="⛶ Full screen";expand.setAttribute("aria-label","Expand recipe to full screen");
-  expand.onclick=()=>{panelExpanded=!panelExpanded;dialog.classList.toggle("panel-expanded",panelExpanded);expand.textContent=panelExpanded?"↙ Side panel":"⛶ Full screen";};
+  expand.onclick=()=>{panelExpanded=!panelExpanded;dialog.classList.toggle("panel-expanded",panelExpanded);expand.textContent=panelExpanded?"↙ Side panel":"⛶ Full view";expand.setAttribute("aria-label",panelExpanded?"Return to side panel":"Open recipe in a centred full view");dialog.scrollTop=0;};
   $(".recipe-detail").prepend(expand);
   const quick=$("#quick-attribution");
   if(quick){
@@ -606,7 +611,7 @@ function openRecipe(r) {
       toast("Copy this address: " + u.href);
     }
   };
-  $("#save-list").onclick = () => saveToList(r);
+  $("#save-list")?.addEventListener("click", () => saveToList(r));
   $("#attachment")?.addEventListener("click", async () => {
     if (!needMember()) return;
     const win = window.open("about:blank", "_blank");
@@ -641,7 +646,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 async function backfillNutrition(){
  if(!family.isManager())return toast("Editor permission required");
  show('<h2 id="dialog-title">Canadian nutrition backfill</h2><p class="muted">Calculate estimates from the official Health Canada Canadian Nutrient File. Incomplete recipes are flagged instead of guessed. You can continue browsing after this completes.</p><p id="nutrition-progress" role="status">Preparing nutrition estimates…</p><button id="nutrition-stop" class="secondary">Return to My Kitchen</button>');
- $("#nutrition-stop").onclick=()=>account();
+ $("#nutrition-stop").onclick=()=>close();
  const output=$("#nutrition-progress");
  try{
   const summary=await nutrition.backfill(recipes,({done,failed,skipped,total})=>{
@@ -651,7 +656,8 @@ async function backfillNutrition(){
   toast("Canadian nutrition backfill finished");
  }catch(error){if(output.isConnected)output.textContent="Nutrition backfill unavailable: "+error.message;}
 }
-function account() {
+function account({root=true}={}) {
+  if(root)closeAll();
   current = null;
   if (session) {
     show(
@@ -662,7 +668,7 @@ function account() {
       await loadUser();
       collection = "all";
       render();
-      close();
+      closeAll();
     };
     $("#export-recipes")?.addEventListener("click", exportRecipes);
     $("#my-lists")?.addEventListener("click", manageLists);
@@ -689,7 +695,8 @@ function account() {
     }
     await loadUser();
     render();
-    account();
+    closeAll();
+    toast("Welcome back to the kitchen!");
   };
   $("#reset").onclick = async () => {
     const email = $("#auth").email;
@@ -703,7 +710,7 @@ function account() {
   };
 }
 $("#account").onclick = account;
-$("#family-nav").onclick = family.openFamily;
+$("#family-nav").onclick = () => {closeAll();family.openFamily();};
 $("#family-all")?.addEventListener("click",family.openFamily);
 function manageLists() {
   if (!needMember()) return;
