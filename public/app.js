@@ -337,10 +337,10 @@ async function editRecipe(r){
  if(!family.isManager())return toast("Recipe editor required.");
  const people=family.profiles().slice().sort((a,b)=>a.display_name.localeCompare(b.display_name));
  const selected=r.contributor_id||"";
- show('<h2 id="dialog-title">Edit recipe</h2><p>Original credit: '+esc(r.author||"Unattributed")+'</p><form id="edit-recipe" class="form">'+editableFields.map(k=>'<label>'+(k==="author"?"Recipe contributor":esc(k.replaceAll("_"," ")))+(k==="author"?'<select id="contributor-family" aria-label="Family contributor"><option value="">Other contributor / enter a name below</option>'+people.map(p=>'<option '+(p.id===selected?'selected':'')+' value="'+esc(p.id)+'">'+esc(p.display_name)+'</option>').join("")+'</select><span>Or enter another contributor</span><input id="contributor-other" aria-label="Other contributor name" maxlength="200" value="'+esc(selected?"":r.author)+'">':k==="category"?'<select name="category">'+categories.map(c=>'<option '+(c===r.category?'selected':'')+'>'+esc(c)+'</option>').join("")+'</select>':'<textarea name="'+k+'" '+(k==="title"?'required':'')+'>'+esc(r[k])+'</textarea>')+'</label>').join("")+'<button class="primary">Save changes</button></form>');
+ show('<h2 id="dialog-title">Edit recipe</h2><p>Original credit: '+esc(r.author||"Unattributed")+'</p><form id="edit-recipe" class="form">'+editableFields.map(k=>'<label>'+(k==="author"?"Recipe contributor":esc(k.replaceAll("_"," ")))+(k==="author"?'<select id="contributor-family" aria-label="Family contributor"><option value="">Other contributor / enter a name below</option>'+people.map(p=>'<option '+(p.id===selected?'selected':'')+' value="'+esc(p.id)+'">'+esc(p.display_name)+'</option>').join("")+'</select><span>Or enter another contributor</span><input id="contributor-other" aria-label="Other contributor name" maxlength="200" value="'+esc(selected?"":r.author)+'">':k==="category"?'<select name="category">'+categories.map(c=>'<option '+(c===r.category?'selected':'')+'>'+esc(c)+'</option>').join("")+'</select>':'<textarea name="'+k+'" '+(k==="title"?'required':'')+'>'+esc(r[k])+'</textarea>')+'</label>').join("")+'<button type="submit" class="primary">Save changes</button></form>');
  const sync=()=>{$("#contributor-other").disabled=Boolean($("#contributor-family").value);};$("#contributor-family").onchange=sync;sync();
  $("#edit-recipe").onsubmit=async e=>{
- e.preventDefault();const button=e.target.querySelector("button[type=submit]");button.disabled=true;
+ e.preventDefault();const button=e.target.querySelector("button");button.disabled=true;
  const id=$("#contributor-family").value||null;
  const name=id?family.displayName(id):$("#contributor-other").value.trim();
  const body={...Object.fromEntries(new FormData(e.target)),author:name,contributor_id:id};
@@ -477,7 +477,7 @@ function account() {
 }
 $("#account").onclick = account;
 $("#family-nav").onclick = family.openFamily;
-$("#family-all").onclick = family.openFamily;
+$("#family-all")?.addEventListener("click",family.openFamily);
 function manageLists() {
   if (!needMember()) return;
   current = null;
