@@ -74,7 +74,7 @@ create or replace function fk_private.check_profile_update()
 returns trigger language plpgsql security definer set search_path=''
 as $$
 begin
-  if new.portrait_key is distinct from old.portrait_key then
+  if new.portrait_key is distinct from old.portrait_key and auth.uid() is not null then
     raise exception 'Approved portrait assignment is owner-managed';
   end if;
   if new.photo_path is distinct from old.photo_path and new.photo_path is not null then
@@ -110,7 +110,6 @@ using ((select fk_private.member_role())='admin' or (select fk_private.can_edit_
 revoke all on public.fk_profiles, public.fk_profile_emails from anon,authenticated;
 revoke all on function fk_private.create_profile_for_member() from public, anon, authenticated;
 revoke all on function fk_private.check_profile_update() from public, anon, authenticated;
-revoke all on function fk_private.assign_submission_profile() from public, anon, authenticated;
 grant select on public.fk_profiles to authenticated;
 grant update (display_name,bio,photo_path,favourite_cuisines,favourite_dishes,favourite_flavours,spice_tolerance,food_dislikes,adventurousness,allergy_status,food_allergies,allergy_notes,food_intolerances) on public.fk_profiles to authenticated;
 grant select on public.fk_profile_emails to authenticated;
@@ -135,6 +134,7 @@ begin
   end if;
   return new;
 end $$;
+revoke all on function fk_private.assign_submission_profile() from public, anon, authenticated;
 drop trigger if exists fk_assign_submission_profile on public.fk_recipes;
 create trigger fk_assign_submission_profile before insert on public.fk_recipes
 for each row execute function fk_private.assign_submission_profile();
@@ -144,7 +144,7 @@ returns void language plpgsql security definer set search_path=''
 as $$
 declare v public.fk_recipe_revisions; saved_id uuid;
 begin
-  if not (select fk_private.can_edit_recipes()) then raise exception 'Recipe editor required'; end if;
+  if (select fk_private.can_edit_recipes()) is not true then raise exception 'Recipe editor required'; end if;
   select * into strict v from public.fk_recipe_revisions where id=revision_id;
   if v.previous_values ? 'contributor_id' and nullif(v.previous_values->>'contributor_id','') is not null then
     saved_id=(v.previous_values->>'contributor_id')::uuid;
@@ -321,6 +321,7 @@ begin
   end if;
   return new;
 end $$;
+revoke all on function fk_private.validate_recipe_contributor() from public, anon, authenticated;
 drop trigger if exists fk_validate_recipe_contributor on public.fk_recipes;
 create trigger fk_validate_recipe_contributor before insert or update of contributor_id,author
 on public.fk_recipes for each row execute function fk_private.validate_recipe_contributor();
