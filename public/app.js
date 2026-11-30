@@ -329,9 +329,9 @@ $$("[data-family-open]").forEach(b=>b.onclick=()=>openRecipe(recipes.find(x=>x.i
 $$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r);});
 }
 
-const editableFields=["title","description","category","ingredients","steps","link","notes","servings","prep_time","cook_time"];
+const editableFields=["author","title","description","category","ingredients","steps","link","notes","servings","prep_time","cook_time"];
 function editRecipe(r){
- show('<h2 id="dialog-title">Edit recipe</h2><p>Original credit: '+esc(r.author||"Unattributed")+'</p><form id="edit-recipe" class="form">'+editableFields.map(k=>'<label>'+esc(k.replaceAll("_"," "))+(k==="category"?'<select name="category">'+categories.map(c=>'<option '+(c===r.category?'selected':'')+'>'+esc(c)+'</option>').join("")+'</select>':'<textarea name="'+k+'" '+(k==="title"?'required':'')+'>'+esc(r[k])+'</textarea>')+'</label>').join("")+'<button class="primary">Save changes</button></form>');
+ show('<h2 id="dialog-title">Edit recipe</h2><p>Original credit: '+esc(r.author||"Unattributed")+'</p><form id="edit-recipe" class="form">'+editableFields.map(k=>'<label>'+(k==="author"?"Recipe contributor":esc(k.replaceAll("_"," ")))+(k==="author"?'<input name="author" maxlength="200" list="contributors" value="'+esc(r.author)+'"><datalist id="contributors">'+[...new Set(["Crystal","Erykah","Vanessa","Donna","Caroline","Trisha McDougall","Lorraine",...recipes.map(x=>x.author).filter(Boolean)])].sort().map(n=>'<option value="'+esc(n)+'"></option>').join("")+'</datalist>':k==="category"?'<select name="category">'+categories.map(c=>'<option '+(c===r.category?'selected':'')+'>'+esc(c)+'</option>').join("")+'</select>':'<textarea name="'+k+'" '+(k==="title"?'required':'')+'>'+esc(r[k])+'</textarea>')+'</label>').join("")+'<button class="primary">Save changes</button></form>');
  $("#edit-recipe").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;const {data,error}=await db.from("fk_recipes").update(Object.fromEntries(new FormData(e.target))).eq("id",r.id).select().single();if(error){b.disabled=false;return toast(error.message)}recipes=recipes.map(x=>x.id===r.id?data:x);render();openRecipe(data);toast("Recipe updated");};
 }
 async function revisionHistory(r){
@@ -563,6 +563,7 @@ $("#add").onclick = () => {
   submission = {};
   submissionForm("manual");
 };
+function contributorName(){return member?.display_name || session?.user?.user_metadata?.full_name || (member?.role==="admin"?"Crystal":session?.user?.email?.split("@")[0]) || "";}
 function submissionForm(mode) {
   current = null;
   show(
@@ -585,7 +586,7 @@ function submissionForm(mode) {
       )
       .join(
         "",
-      )}</select></label><label>From / family member<input name="author" maxlength="200" value="${esc(submission.author || "")}"></label></div><label>Ingredients<small>One ingredient per line, including its quantity and unit.</small><textarea name="ingredients" maxlength="40000">${esc(submission.ingredients || "")}</textarea></label><label>Instructions<small>One step per line.</small><textarea name="steps" maxlength="60000">${esc(submission.steps || "")}</textarea></label><div class="row"><label>Servings<input name="servings" value="${esc(submission.servings || "")}" maxlength="100"></label><label>Prep time<input name="prep_time" value="${esc(submission.prep_time || "")}" maxlength="100"></label></div><label>Cook time<input name="cook_time" value="${esc(submission.cook_time || "")}" maxlength="100"></label><label>Family notes<textarea name="notes" maxlength="10000">${esc(submission.notes || "")}</textarea></label><label>Original recipe URL<input name="link" type="url" value="${esc(submission.link || "")}"></label><p id="submit-message" role="alert" class="error"></p><button id="publish" class="primary">Share recipe</button><p class="muted">Your recipe will appear immediately. Please check the details before sharing.</p></form>`,
+      )}</select></label><label>Recipe contributor<input readonly value="${esc(contributorName())}"></label></div><label>Ingredients<small>One ingredient per line, including its quantity and unit.</small><textarea name="ingredients" maxlength="40000">${esc(submission.ingredients || "")}</textarea></label><label>Instructions<small>One step per line.</small><textarea name="steps" maxlength="60000">${esc(submission.steps || "")}</textarea></label><div class="row"><label>Servings<input name="servings" value="${esc(submission.servings || "")}" maxlength="100"></label><label>Prep time<input name="prep_time" value="${esc(submission.prep_time || "")}" maxlength="100"></label></div><label>Cook time<input name="cook_time" value="${esc(submission.cook_time || "")}" maxlength="100"></label><label>Family notes<textarea name="notes" maxlength="10000">${esc(submission.notes || "")}</textarea></label><label>Original recipe URL<input name="link" type="url" value="${esc(submission.link || "")}"></label><p id="submit-message" role="alert" class="error"></p><button id="publish" class="primary">Share recipe</button><p class="muted">Your recipe will appear immediately. Please check the details before sharing.</p></form>`,
   );
   $$("[data-mode]").forEach(
     (b) =>
@@ -716,6 +717,7 @@ function submissionForm(mode) {
     let attachment_path = null;
     try {
       const data = Object.fromEntries(new FormData(e.target));
+      data.author = contributorName();
       data.title = data.title.trim();
       data.description = data.description.trim();
       if (!data.title || !data.description)
