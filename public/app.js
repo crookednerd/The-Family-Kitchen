@@ -1,4 +1,5 @@
 import { parseRecognizedText } from "./ocr-parser.js";
+import { parseServings, formatIngredient } from "./measurements.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.86.0/+esm";
 import { config } from "./config.js";
 import { createFamily } from "./family.js";
@@ -116,8 +117,9 @@ const safeUrl = (s) => {
 const recipePhotos=new Map();
 let photoGeneration=0;
 const categoryImage=r=>images[r.category]||images.Other;
-const imageFor=r=>recipePhotos.get(r.id)||categoryImage(r);
-const imageAlt=r=>recipePhotos.has(r.id)?r.title+" — family cooking photo":r.category+" illustration";
+const sourcePhoto=r=>{try{const u=new URL(r.image||"");return u.protocol==="https:"&&u.hostname.includes(".")&&!u.username&&!u.password?u.href:"";}catch{return "";}};
+const imageFor=r=>recipePhotos.get(r.id)||sourcePhoto(r)||categoryImage(r);
+const imageAlt=r=>recipePhotos.has(r.id)?r.title+" — family cooking photo":sourcePhoto(r)?r.title+" — original recipe website photo":r.category+" illustration";
 async function loadRecipePhotos(){
  const generation=++photoGeneration;recipePhotos.clear();
  if(!member)return;
@@ -174,7 +176,7 @@ function card(r) {
     starred = saved.some(
       (x) => x.recipe_id === r.id && x.list_name === "Starred",
     );
-  return `<article class="card"><button class="recipe-open" data-open="${esc(r.id)}" aria-label="Read ${esc(r.title)}"><img src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" data-photo-fallback="${esc(categoryImage(r))}" loading="lazy" width="400" height="258"><span class="card-content"><span class="card-cat">${esc(r.category)}</span><span class="card-title">${esc(r.title)}</span>${authorName(r) ? `<span class="card-author">${portrait(r)}From ${esc(authorName(r))}</span>` : ""}</span></button><div class="card-bottom"><span class="rating-summary">${rating ? `★ ${rating.average} (${rating.votes})` : "☆ Not rated yet"}</span><button class="save" data-star="${esc(r.id)}" aria-pressed="${starred}" aria-label="${starred ? "Unstar" : "Star"} ${esc(r.title)}">${starred ? "★" : "☆"}</button></div></article>`;
+  return `<article class="card"><button class="recipe-open" data-open="${esc(r.id)}" aria-label="Read ${esc(r.title)}"><img src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" referrerpolicy="no-referrer" data-photo-fallback="${esc(categoryImage(r))}" loading="lazy" width="400" height="258"><span class="card-content"><span class="card-cat">${esc(r.category)}</span><span class="card-title">${esc(r.title)}</span>${authorName(r) ? `<span class="card-author">${portrait(r)}From ${esc(authorName(r))}</span>` : ""}</span></button><div class="card-bottom"><span class="rating-summary">${rating ? `★ ${rating.average} (${rating.votes})` : "☆ Not rated yet"}</span><button class="save" data-star="${esc(r.id)}" aria-pressed="${starred}" aria-label="${starred ? "Unstar" : "Star"} ${esc(r.title)}">${starred ? "★" : "☆"}</button></div></article>`;
 }
 function bindCards(root) {
   bindPhotoFallback(root);
@@ -550,11 +552,12 @@ function openRecipe(r) {
   if(!r)return;
   if(panelRecipe&&dialog.open){dialogStack=[];dialog.close();}
   current = r;
-  const ingredients = r.ingredients?.split("\n").filter((x) => x.trim()) || [],
+  const servingInfo = parseServings(r.servings);
+   const ingredients = r.ingredients?.split("\n").filter((x) => x.trim()) || [],
     steps = r.steps?.split("\n").filter((x) => x.trim()) || [],
     url = safeUrl(r.link);
   show(
-    `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" data-photo-fallback="${esc(categoryImage(r))}"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${authorName(r) ? `<p class="attribution">${family.recipeAuthor(r)}</p>` : ""}${attributionEditor(r)}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}${[
+    `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" referrerpolicy="no-referrer" data-photo-fallback="${esc(categoryImage(r))}"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${authorName(r) ? `<p class="attribution">${family.recipeAuthor(r)}</p>` : ""}${attributionEditor(r)}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}${[
       r.servings && "Serves " + r.servings,
       r.prep_time && "Prep: " + r.prep_time,
       r.cook_time && "Cook: " + r.cook_time,
@@ -563,9 +566,22 @@ function openRecipe(r) {
       .map((x) => `<span>${esc(x)} · </span>`)
       .join(
         "",
-      )}<div class="recipe-primary-actions" id="recipe-primary-actions"></div>${ingredients.length ? `<h3>Ingredients</h3><ul>${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
+      )}<div class="recipe-primary-actions" id="recipe-primary-actions"></div>${ingredients.length ? `<section class="recipe-cooking-controls" aria-label="Cooking measurements"><div class="recipe-serving-control"><div><strong>Servings</strong>${!servingInfo?`<small>Set a serving count in Edit recipe to enable scaling.</small>`:""}</div>${servingInfo?`<div class="recipe-stepper"><button type="button" id="recipe-serving-down" aria-label="Decrease servings">−</button><output id="recipe-servings-value" aria-live="polite">${servingInfo}</output><button type="button" id="recipe-serving-up" aria-label="Increase servings">+</button></div>`:""}</div><label class="recipe-unit-label" for="recipe-unit-mode">Measure ingredients<select id="recipe-unit-mode"><option value="original">Original measurements</option><option value="cups">Cups &amp; spoons</option><option value="metric">Grams &amp; mL</option></select></label><p class="recipe-conversion-note">Conversions are approximate; unknown ingredients keep their original units.</p></section><h3>Ingredients</h3><ul id="recipe-ingredient-list">${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
     {recipe:true});
   bindPhotoFallback($("#dialog-body"));
+   const unitSelect=$("#recipe-unit-mode"),ingredientList=$("#recipe-ingredient-list");
+   let chosenServings=servingInfo;
+   if(unitSelect&&ingredientList){
+     try{const pref=localStorage.getItem("family-kitchen-unit-mode");if(["original","metric","cups"].includes(pref))unitSelect.value=pref;}catch{}
+     const updateIngredients=()=>{
+       ingredientList.replaceChildren(...ingredients.map(line=>{const li=document.createElement("li");li.textContent=formatIngredient(line,{baseServings:servingInfo,servings:chosenServings,unitMode:unitSelect.value});return li;}));
+       const out=$("#recipe-servings-value");if(out)out.textContent=chosenServings;
+     };
+     $("#recipe-serving-down")?.addEventListener("click",()=>{chosenServings=Math.max(1,chosenServings-1);updateIngredients();});
+     $("#recipe-serving-up")?.addEventListener("click",()=>{chosenServings=Math.min(200,chosenServings+1);updateIngredients();});
+     unitSelect.addEventListener("change",()=>{try{localStorage.setItem("family-kitchen-unit-mode",unitSelect.value);}catch{}updateIngredients();});
+     updateIngredients();
+   }
   if(member)document.querySelectorAll("#dialog-body [data-family-profile]").forEach(b=>b.onclick=()=>family.openProfile(b.dataset.familyProfile));
   const actions=$(".recipe-detail .actions");
   const primaryActions=$("#recipe-primary-actions");
@@ -859,7 +875,7 @@ function submissionForm(mode) {
       )
       .join(
         "",
-      )}</select></label><label>Recipe contributor<input readonly value="${esc(contributorName())}"></label></div><label>Ingredients<small>One ingredient per line, including its quantity and unit.</small><textarea name="ingredients" maxlength="40000">${esc(submission.ingredients || "")}</textarea></label><label>Instructions<small>One step per line.</small><textarea name="steps" maxlength="60000">${esc(submission.steps || "")}</textarea></label><div class="row"><label>Servings<input name="servings" value="${esc(submission.servings || "")}" maxlength="100"></label><label>Prep time<input name="prep_time" value="${esc(submission.prep_time || "")}" maxlength="100"></label></div><label>Cook time<input name="cook_time" value="${esc(submission.cook_time || "")}" maxlength="100"></label><label>Family notes<textarea name="notes" maxlength="10000">${esc(submission.notes || "")}</textarea></label><label>Original recipe URL<input name="link" type="url" value="${esc(submission.link || "")}"></label><p id="submit-message" role="alert" class="error"></p><button id="publish" class="primary">Share recipe</button><p class="muted">Your recipe will appear immediately. Please check the details before sharing.</p></form>`,
+      )}</select></label><label>Recipe contributor<input readonly value="${esc(contributorName())}"></label></div><label>Ingredients<small>One ingredient per line, including its quantity and unit.</small><textarea name="ingredients" maxlength="40000">${esc(submission.ingredients || "")}</textarea></label><label>Instructions<small>One step per line.</small><textarea name="steps" maxlength="60000">${esc(submission.steps || "")}</textarea></label><div class="row"><label>Servings<input name="servings" value="${esc(submission.servings || "")}" maxlength="100"></label><label>Prep time<input name="prep_time" value="${esc(submission.prep_time || "")}" maxlength="100"></label></div><label>Cook time<input name="cook_time" value="${esc(submission.cook_time || "")}" maxlength="100"></label><label>Family notes<textarea name="notes" maxlength="10000">${esc(submission.notes || "")}</textarea></label><label>Original recipe URL<input name="link" type="url" value="${esc(submission.link || "")}"></label><input type="hidden" name="image" value="${esc(submission.image || "")}">${submission.image?`<div class="imported-photo-preview"><img src="${esc(submission.image)}" alt="Photo provided by the original recipe website" referrerpolicy="no-referrer" loading="lazy"><div><strong>Recipe image found</strong><small>From the original website. Your family photos remain separate.</small><button id="remove-import-photo" type="button" class="secondary">Remove imported image</button></div></div>`:""}<p id="submit-message" role="alert" class="error"></p><button id="publish" class="primary">Share recipe</button><p class="muted">Your recipe will appear immediately. Please check the details before sharing.</p></form>`,
   );
   $$("[data-mode]").forEach(
     (b) =>
@@ -902,7 +918,8 @@ function submissionForm(mode) {
       b.textContent = "Pull recipe details";
     }
   });
-  $("#upload")?.addEventListener("change", (e) => {
+  $("#remove-import-photo")?.addEventListener("click",()=>{submission.image="";$("#submission").elements.namedItem("image").value="";$("#remove-import-photo").closest(".imported-photo-preview").remove();toast("Imported photo removed.");});
+   $("#upload")?.addEventListener("change", (e) => {
     submission.file = e.target.files[0];
     $("#file-status").textContent = submission.file
       ? "Selected: " + submission.file.name

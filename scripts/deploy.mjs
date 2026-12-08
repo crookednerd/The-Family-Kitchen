@@ -28,6 +28,7 @@ const modules = {
   "recipes.txt": ["public/recipes.json", "text/plain"],
   "images.txt": ["public/images.json", "text/plain"],
   "ocr-parser.txt": ["public/ocr-parser.js", "text/plain"],
+  "measurements.txt": ["public/measurements.js", "text/plain"],
 };
 const form = new FormData();
 form.append(

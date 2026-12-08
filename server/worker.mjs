@@ -7,11 +7,13 @@ import config from "./config.txt";
 import recipes from "./recipes.txt";
 import images from "./images.txt";
 import ocrParser from "./ocr-parser.txt";
+import measurements from "./measurements.txt";
 import { importUrl } from "./import.mjs";
 const SB = "https://hgfykglqqqjltwjlznnx.supabase.co",
   KEY = "sb_publishable_sB_kLvVLohFjTmDLWXebsg_WSKX3dKH";
 const staticFiles = {
   "/ocr-parser.js": ["text/javascript", ocrParser],
+  "/measurements.js": ["text/javascript", measurements],
   "/": ["text/html; charset=utf-8", html],
   "/index.html": ["text/html; charset=utf-8", html],
   "/styles.css": ["text/css", css],

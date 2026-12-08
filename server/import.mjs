@@ -85,6 +85,29 @@ function steps(v) {
   if (v?.text) return [text(v.text)];
   return [];
 }
+function imageCandidates(value){
+ if(typeof value==="string")return [value];
+ if(Array.isArray(value))return value.flatMap(imageCandidates);
+ if(value&&typeof value==="object")return imageCandidates(value.url||value.contentUrl||value.thumbnailUrl||"");
+ return [];
+}
+function safeImage(value,base){
+ for(const candidate of imageCandidates(value)){
+  try{const u=publicUrl(new URL(text(candidate),base).href);if(u.href.length<=2048)return u.href;}catch{}
+ }
+ return "";
+}
+export function socialPreviewImage(html,base){
+ const meta=[...html.matchAll(/<meta\b[^>]*>/gi)].map(m=>{
+  const attrs={};for(const a of m[0].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))attrs[a[1].toLowerCase()]=a[2]??a[3]??a[4];
+  return attrs;
+ });
+ for(const name of ["og:image","og:image:secure_url","twitter:image"]){
+  const found=meta.find(a=>(a.property||a.name||"").toLowerCase()===name);
+  if(found){const image=safeImage(found.content,base);if(image)return image;}
+ }
+ return "";
+}
 export function extractRecipe(html, url) {
   const scripts = [
     ...html.matchAll(
@@ -116,6 +139,7 @@ export function extractRecipe(html, url) {
     prep_time: text(recipe.prepTime),
     cook_time: text(recipe.cookTime),
     link: url,
+    image: socialPreviewImage(html,url) || safeImage(recipe.image,url),
   };
 }
 export async function importUrl(value) {
