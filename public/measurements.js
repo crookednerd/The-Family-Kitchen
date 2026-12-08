@@ -6,11 +6,10 @@ const quantity=new RegExp('^\\s*('+number+')(?:\\s*(?:-|–|to)\\s*('+number+'))
 const unit=/^(fl\.?\s*oz\.?|fluid ounces?|tablespoons?|tbsp\.?|tbsps?|teaspoons?|tsp\.?|cups?|c\.|millilit(?:er|re)s?|ml|lit(?:er|re)s?|kilograms?|kg|grams?|g|ounces?|oz\.?|pounds?|lbs?\.?)(?=\s|$)/i;
 const volume={cup:240,tbsp:15,tsp:5,ml:1,l:1000,floz:29.5735};
 const densities=[
- [/brown sugar/i,220],[/(powdered|icing|confectioners) sugar/i,120],[/sugar/i,200],
- [/flour/i,120],[/(butter|margarine)/i,227],[/cocoa/i,85],
- [/(rolled oats|oatmeal|oats)/i,80],[/(?:uncooked|dry|white|brown) rice/i,185],
- [/(honey|maple syrup)/i,340],[/peanut butter/i,258],
- [/(shredded|grated) cheese/i,113],[/blueberries/i,148]
+ [/\bbrown sugar\b/i,220],[/\b(?:powdered|icing|confectioners)\s+sugar\b/i,120],[/\bpeanut butter\b/i,258],
+ [/\bsugar\b/i,200],[/\bflour\b/i,120],[/\b(?:butter|margarine)\b/i,227],[/\bcocoa\b/i,85],
+ [/\b(?:rolled oats|oatmeal|oats)\b/i,80],[/\b(?:uncooked|dry|white|brown)\s+rice\b/i,185],
+ [/\b(?:honey|maple syrup)\b/i,340],[/\b(?:shredded|grated) cheese\b/i,113],[/\bblueberries\b/i,148]
 ];
 const liquids=/\b(water|milk|cream|broth|stock|juice|vinegar|oil|sauce|coffee|tea)\b/i;
 function unitName(u){const s=u.toLowerCase().replace(/\./g,'').replace(/\s+/g,'');if(['cup','cups','c'].includes(s))return 'cup';if(['tablespoon','tablespoons','tbsp','tbsps'].includes(s))return 'tbsp';if(['teaspoon','teaspoons','tsp'].includes(s))return 'tsp';if(['milliliter','milliliters','millilitre','millilitres','ml'].includes(s))return 'ml';if(['liter','liters','litre','litres','l'].includes(s))return 'l';if(['fluidounce','fluidounces','floz'].includes(s))return 'floz';if(['gram','grams','g'].includes(s))return 'g';if(['kilogram','kilograms','kg'].includes(s))return 'kg';if(['ounce','ounces','oz'].includes(s))return 'oz';if(['pound','pounds','lb','lbs'].includes(s))return 'lb';return null;}
