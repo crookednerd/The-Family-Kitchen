@@ -94,3 +94,15 @@ test("OCR parsing preserves quantities and requires explicit section headings", 
   assert.equal(noHeadings.steps, "");
   assert.equal(noHeadings.notes, "2 eggs\nMix gently");
 });
+
+test("imported JSON-LD yield and time values are presentation-ready", () => {
+ const recipe={"@type":"Recipe",name:"Slow bake",recipeYield:["4","4 servings"],prepTime:"PT10M",cookTime:"PT1H5M"};
+ const result=extractRecipe('<script type="application/ld+json">'+JSON.stringify(recipe)+'</script>',"https://example.com/slow");
+ assert.equal(result.servings,"4");
+ assert.equal(result.prep_time,"10 minutes");
+ assert.equal(result.cook_time,"1 hour 5 minutes");
+ const uncertain={...recipe,recipeYield:"4-6 servings",cookTime:"time varies"};
+ const another=extractRecipe('<script type="application/ld+json">'+JSON.stringify(uncertain)+'</script>',"https://example.com/other");
+ assert.equal(another.servings,"4-6 servings");
+ assert.equal(another.cook_time,"time varies");
+});
