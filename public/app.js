@@ -1,5 +1,5 @@
 import { parseRecognizedText } from "./ocr-parser.js";
-import { parseServings, formatIngredient } from "./measurements.js";
+import { parseServings, formatIngredient, formatDuration, formatServingCount } from "./measurements.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.86.0/+esm";
 import { config } from "./config.js";
 import { createFamily } from "./family.js";
@@ -7,6 +7,11 @@ import { createNutrition } from "./nutrition.js";
 const db = createClient(config.supabaseUrl, config.supabaseKey, {
   auth: { storageKey: "family-kitchen-auth", detectSessionInUrl: true },
 });
+const incomingInvite = (() => {
+ const url=new URL(location.href),token=url.searchParams.get("invite_token"),type=url.searchParams.get("invite_type")==="magiclink"?"magiclink":"invite";
+ if(token){url.searchParams.delete("invite_token");url.searchParams.delete("invite_type");history.replaceState(history.state,"",url.href);}
+ return {token,type};
+})();
 const $ = (s) => document.querySelector(s),
   esc = (s) =>
     String(s ?? "").replace(
@@ -48,15 +53,17 @@ function toast(t) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $("#toast").classList.remove("visible"), 5000);
 }
-function show(html,{recipe=false,root=false}={}) {
+function show(html,{recipe=false,root=false,replace=false}={}) {
   if(root)closeAll();
   lastFocus=document.activeElement;
   const body=$("#dialog-body");
   if(dialog.open&&body.childNodes.length){
-    const fragment=document.createDocumentFragment();
-    while(body.firstChild)fragment.appendChild(body.firstChild);
-    dialogStack.push({fragment,recipe:panelRecipe,expanded:panelExpanded,scroll:dialog.scrollTop});
-    if(dialogStack.length>14)dialogStack.shift();
+    if(!replace){
+      const fragment=document.createDocumentFragment();
+      while(body.firstChild)fragment.appendChild(body.firstChild);
+      dialogStack.push({fragment,recipe:panelRecipe,expanded:panelExpanded,scroll:dialog.scrollTop});
+      if(dialogStack.length>14)dialogStack.shift();
+    }
     dialog.close();
   }
   body.innerHTML=html;
@@ -250,6 +257,7 @@ function render() {
     return alpha;
   });
   $("#grid").innerHTML = ordered.slice(0, limit).map(card).join("");
+  $("#grid").setAttribute("aria-busy","false");
   bindCards($("#grid"));
   $("#count").textContent =
     `${f.length} ${f.length === 1 ? "recipe" : "recipes"}${category === "All recipes" ? "" : " · " + category}`;
@@ -280,6 +288,7 @@ function renderFeatured() {
     ? "The latest recipes shared around our table."
     : "A few recipes picked at random from our family collection.";
   $("#featured").innerHTML = data.map(card).join("");
+  $("#featured").setAttribute("aria-busy","false");
   bindCards($("#featured"));
 }
 $("#category-toggle").onclick = () => {
@@ -326,34 +335,23 @@ window.addEventListener(
   { passive: true },
 );
 async function load() {
-  const base = await Promise.all([
-    fetch("recipes.json").then((r) => r.json()),
-    fetch("images.json").then((r) => r.json()),
-  ]);
-  recipes = base[0];
-  images = base[1];
-  const { data, error } = await db
-    .from("fk_recipes")
-    .select("*")
-    .order("created_at", { ascending: false, nullsFirst: false });
-  if (!error && data?.length) recipes = data;
-  else
-    toast(
-      "Showing the saved recipe collection. Live updates are temporarily unavailable.",
-    );
-  categories.push(...[...new Set(recipes.map((r) => r.category))].sort());
-  $("#category").innerHTML = ["All recipes", ...categories]
-    .map((c) => `<option>${esc(c)}</option>`)
-    .join("");
-  picks = [...recipes].sort(() => Math.random() - 0.5).slice(0, 4);
-  await loadRatings();
-  await Promise.all([loadUser(),nutrition.load()]);
-  render();
-  const id = new URLSearchParams(location.search).get("recipe");
-  if (id) {
-    const r = recipes.find((r) => r.id === id);
-    if (r) openRecipe(r);
-  }
+ const [backup,art,live]=await Promise.allSettled([
+  fetch("recipes.json").then(r=>{if(!r.ok)throw Error("Backup unavailable");return r.json();}),
+  fetch("images.json").then(r=>{if(!r.ok)throw Error("Artwork unavailable");return r.json();}),
+  db.from("fk_recipes").select("*").order("created_at",{ascending:false,nullsFirst:false})
+ ]);
+ images=art.status==="fulfilled"?art.value:{};
+ recipes=live.status==="fulfilled"&&!live.value.error&&live.value.data?.length?live.value.data:backup.status==="fulfilled"?backup.value:[];
+ if(!recipes.length)throw Error("Could not load recipes. Please refresh to retry.");
+ if(live.status!=="fulfilled"||live.value.error)toast("Live recipes are temporarily unavailable. Showing the saved collection.");
+ categories.splice(0,categories.length,...[...new Set(recipes.map(r=>r.category))].sort());
+ $("#category").innerHTML=["All recipes",...categories].map(c=>`<option>${esc(c)}</option>`).join("");
+ picks=[...recipes].sort(()=>Math.random()-.5).slice(0,4);
+ render();
+ const id=new URLSearchParams(location.search).get("recipe");
+ await Promise.allSettled([loadRatings(),loadUser(),nutrition.load()]);
+ render();
+ if(id){const r=recipes.find(r=>r.id===id);if(r)openRecipe(r);}
 }
 async function loadRatings() {
   const { data } = await db.rpc("fk_rating_summary");
@@ -478,7 +476,7 @@ async function editRecipe(r){
    const {data,error}=await db.from("fk_recipes").update(values).eq("id",r.id).select().single();
    if(error)throw error;
    recipes=recipes.map(x=>x.id===r.id?data:x);
-   await family.load();render();close();openRecipe(data);toast("Recipe updated");
+   await family.load();render();closeAll();openRecipe(data);toast("Recipe updated");
    if(r.ingredients!==data.ingredients||r.servings!==data.servings)nutrition.calculate(data).then(()=>toast("Nutrition calculation updated")).catch(e=>console.warn("Nutrition update unavailable:",e.message));
   }catch(err){toast(err.message);button.disabled=false;}
  };
@@ -558,15 +556,15 @@ function openRecipe(r) {
     url = safeUrl(r.link);
   show(
     `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" referrerpolicy="no-referrer" data-photo-fallback="${esc(categoryImage(r))}"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${authorName(r) ? `<p class="attribution">${family.recipeAuthor(r)}</p>` : ""}${attributionEditor(r)}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}${[
-      r.servings && "Serves " + r.servings,
-      r.prep_time && "Prep: " + r.prep_time,
-      r.cook_time && "Cook: " + r.cook_time,
+      r.servings && "Serves " + formatServingCount(r.servings),
+      r.prep_time && "Prep: " + formatDuration(r.prep_time),
+      r.cook_time && "Cook: " + formatDuration(r.cook_time),
     ]
       .filter(Boolean)
       .map((x) => `<span>${esc(x)} · </span>`)
       .join(
         "",
-      )}<div class="recipe-primary-actions" id="recipe-primary-actions"></div>${ingredients.length ? `<section class="recipe-cooking-controls" aria-label="Cooking measurements"><div class="recipe-serving-control"><div><strong>Servings</strong>${!servingInfo?`<small>Set a serving count in Edit recipe to enable scaling.</small>`:""}</div>${servingInfo?`<div class="recipe-stepper"><button type="button" id="recipe-serving-down" aria-label="Decrease servings">−</button><output id="recipe-servings-value" aria-live="polite">${servingInfo}</output><button type="button" id="recipe-serving-up" aria-label="Increase servings">+</button></div>`:""}</div><label class="recipe-unit-label" for="recipe-unit-mode">Measure ingredients<select id="recipe-unit-mode"><option value="original">Original measurements</option><option value="cups">Cups &amp; spoons</option><option value="metric">Grams &amp; mL</option></select></label><p class="recipe-conversion-note">Conversions are approximate; unknown ingredients keep their original units.</p></section><h3>Ingredients</h3><ul id="recipe-ingredient-list">${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
+      )}<div class="recipe-primary-actions" id="recipe-primary-actions"></div>${ingredients.length ? `<section class="recipe-cooking-controls" aria-label="Cooking measurements"><div class="recipe-serving-control"><div><strong>Servings</strong>${!servingInfo?`<small>Set a serving count in Edit recipe to enable scaling.</small>`:""}</div>${servingInfo?`<div class="recipe-stepper"><button type="button" id="recipe-serving-down" aria-label="Decrease servings">−</button><output id="recipe-servings-value" aria-live="polite">${servingInfo}</output><button type="button" id="recipe-serving-up" aria-label="Increase servings">+</button></div>`:""}</div><label class="recipe-unit-label" for="recipe-unit-mode">Measure ingredients<select id="recipe-unit-mode"><option value="original">Original measurements</option><option value="cups">Cups &amp; spoons</option><option value="metric">Grams &amp; mL</option></select></label><p class="recipe-conversion-note">Conversions are approximate; unknown ingredients keep their original units.</p></section><h3>Ingredients</h3><ul id="recipe-ingredient-list">${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to My Recipe Box</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
     {recipe:true});
   bindPhotoFallback($("#dialog-body"));
    const unitSelect=$("#recipe-unit-mode"),ingredientList=$("#recipe-ingredient-list");
@@ -589,7 +587,7 @@ function openRecipe(r) {
     const makeAction=(label,fn,kind)=>{const b=document.createElement("button");b.type="button";b.className=kind;b.textContent=label;b.onclick=fn;return b;};
     primaryActions.append(
       makeAction("🍳 Made It!",()=>madeIt(r),"primary"),
-      makeAction("♡ Save to list",()=>saveToList(r),"secondary")
+      makeAction("♡ Save to My Recipe Box",()=>saveToList(r),"secondary")
     );
     $("#save-list").remove();
     if(canEditRecipe(r))actions.prepend(makeAction("Edit recipe",()=>editRecipe(r),"secondary"));
@@ -677,7 +675,7 @@ function account({root=true}={}) {
   current = null;
   if (session) {
     show(
-      `<div class="kitchen-home"><div class="kitchen-intro"><p class="eyebrow">YOUR FAMILY RECIPE BOX</p><h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p></div>${member ? '<p class="muted kitchen-sync">Your stars and personal lists sync when you sign in on another device.</p><div class="kitchen-actions"><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button></div>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<div class="kitchen-admin-actions"><h3>Family management</h3><div class="kitchen-actions"><button id="members" class="secondary">Manage family members</button><button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button>' : ""}${(member?.role === "admin" || member?.can_edit_recipes) ? '<button id="export-recipes" class="secondary">Export recipes</button></div></div>' : ""}<div class="kitchen-session"><button id="logout" class="secondary">Sign out</button></div></div>`,
+      `<div class="kitchen-home"><div class="kitchen-intro"><p class="eyebrow">YOUR FAMILY RECIPE BOX</p><h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p></div>${member ? '<p class="muted kitchen-sync">Your stars and personal lists sync when you sign in on another device.</p><div class="kitchen-actions"><button id="my-lists" class="secondary">My Recipe Box</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button></div>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<div class="kitchen-admin-actions"><h3>Family management</h3><div class="kitchen-actions"><button id="members" class="secondary">Manage family members</button><button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button>' : ""}${(member?.role === "admin" || member?.can_edit_recipes) ? '<button id="export-recipes" class="secondary">Export recipes</button></div></div>' : ""}<div class="kitchen-session"><button id="logout" class="secondary">Sign out</button></div></div>`,
     );
     $("#logout").onclick = async () => {
       await db.auth.signOut();
@@ -700,6 +698,8 @@ function account({root=true}={}) {
   );
   $("#auth").onsubmit = async (e) => {
     e.preventDefault();
+    const button=e.target.querySelector('[type="submit"]');if(button.disabled)return;
+    button.disabled=true;button.textContent="Signing in…";
     const f = new FormData(e.target);
     const { error } = await db.auth.signInWithPassword({
       email: f.get("email"),
@@ -707,6 +707,7 @@ function account({root=true}={}) {
     });
     if (error) {
       $("#auth-message").textContent = error.message;
+      button.disabled=false;button.textContent="Sign in";
       return;
     }
     await loadUser();
@@ -1045,7 +1046,7 @@ function submissionForm(mode) {
       nutrition.calculate(result).catch(error=>console.warn("Nutrition calculation unavailable:",error.message));
       await family.load();
       render();
-      close();
+      closeAll();
       toast("Your recipe has been added!");
 
     } catch (err) {
@@ -1085,7 +1086,7 @@ db.auth.onAuthStateChange((event) => {
           password: e.target.password.value,
         });
         if (error) return toast(error.message);
-        close();
+        closeAll();
         toast("Password updated");
       };
     }, 0);
@@ -1099,13 +1100,8 @@ load()
   });
 
 async function acceptInvite() {
-  const url = new URL(location.href);
-  const token = url.searchParams.get("invite_token");
-  const inviteType = url.searchParams.get("invite_type")==="magiclink"?"magiclink":"invite";
-  if (!token) return;
-  url.searchParams.delete("invite_token");
-  url.searchParams.delete("invite_type");
-  history.replaceState(null, "", url);
+  const {token,type:inviteType}=incomingInvite;
+  if(!token)return;
   const { error } = await db.auth.verifyOtp({
     token_hash: token,
     type: inviteType,
@@ -1126,7 +1122,7 @@ async function acceptInvite() {
       password: e.target.password.value,
     });
     if (error) return toast(error.message);
-    close();
+    closeAll();
     toast("Your kitchen is ready!");
   };
 }
