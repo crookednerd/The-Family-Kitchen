@@ -25,7 +25,7 @@ test("Made It and Save are above ingredients",()=>{
  const ingredients=app.indexOf('<h3>Ingredients</h3>',idx);
  assert.ok(idx>=0&&ingredients>idx);
  assert.match(app,/makeAction\("🍳 Made It!"/);
- assert.match(app,/makeAction\("♡ Save to list"/);
+ assert.match(app,/makeAction\("♡ Save to My Recipe Box"/);
 });
 test("scorecard tiles use icons and accessible labels",()=>{
  assert.match(family,/stat-emoji/);
