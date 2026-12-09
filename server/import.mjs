@@ -110,13 +110,13 @@ export function socialPreviewImage(html,base){
 }
 function importedYield(value) {
  const first=[value||[]].flat().map(text).find(Boolean)||"";
- if(!first || /\\d\\s*[-–]\\s*\\d/.test(first))return first;
- const m=first.match(/^(?:serves?|makes?|yield:?|servings?:?)?\\s*(\\d+(?:\\.\\d+)?)(?:\\s*(?:servings?|people|portions?|pieces?|cookies?|muffins?|slices?|squares?|bars?))?\\s*$/i);
+ if(!first || /\d\s*[-–]\s*\d/.test(first))return first;
+ const m=first.match(/^(?:serves?|makes?|yield:?|servings?:?)?\s*(\d+(?:\\.\d+)?)(?:\s*(?:servings?|people|portions?|pieces?|cookies?|muffins?|slices?|squares?|bars?))?\s*$/i);
  return m?m[1]:first;
 }
 function importedDuration(value) {
  const raw=text(value);
- const match=raw.match(/^P(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?$/i);
+ const match=raw.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i);
  if(!match||!match.slice(1).some(x=>x!==undefined))return raw;
  return [["day",match[1]],["hour",match[2]],["minute",match[3]],["second",match[4]]]
   .filter(([,n])=>n!==undefined&&Number(n)>0)
