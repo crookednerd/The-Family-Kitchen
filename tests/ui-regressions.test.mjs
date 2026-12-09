@@ -14,7 +14,7 @@ test("top-level account navigation resets the dialog history",()=>{
 });
 test("nested modals restore their parent and retain fullscreen modal state",()=>{
  assert.match(app,/dialogStack\.pop\(\)/);
- assert.match(app,/if\(panelRecipe&&!panelExpanded\)dialog\.show\(\);else dialog\.showModal\(\)/);
+ assert.match(app,/if\(panelRecipe&&!panelExpanded&&!window\.matchMedia\("\(max-width: 700px\)"\)\.matches\)dialog\.show\(\);else dialog\.showModal\(\)/);
 });
 test("desktop full-view is a bounded modal, not a viewport-wide drawer",()=>{
  assert.match(app,/if\(panelExpanded\)dialog\.showModal\(\);else dialog\.show\(\)/);
@@ -36,4 +36,13 @@ test("scorecard tiles use icons and accessible labels",()=>{
 });
 test("modals do not put focus outlines on visually focused section headings",()=>{
  assert.match(css,/#dialog-body #dialog-title:focus-visible\{outline:none!important\}/);
+});
+
+test("mobile recipe dialog uses an edge-to-edge modal with a compact sticky header",()=>{
+ assert.match(app,/if\(recipe && !window\.matchMedia\("\(max-width: 700px\)"\)\.matches\)dialog\.show\(\);else dialog\.showModal\(\)/);
+ assert.match(css,/@media screen and \(max-width: 700px\)/);
+ assert.match(css,/width: 100vw !important/);
+ assert.match(css,/height: 100dvh !important/);
+ assert.match(css,/inset: 0 !important/);
+ assert.match(css,/dialog\.recipe-side-panel \.panel-expand\s*\{\s*display: none !important/);
 });
