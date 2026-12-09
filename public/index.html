@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#FBF6EC" />
+    <meta name="referrer" content="no-referrer" />
     <meta
       name="description"
       content="A little taste of home. Browse and share our family's favourite recipes."
@@ -16,7 +17,7 @@
       href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Nunito+Sans:wght@400;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=20261208-mobile-dialog2" />
+    <link rel="stylesheet" href="styles.css?v=20261209-recipe-box" />
   </head>
   <body>
     <a class="skip" href="#recipes">Skip to recipes</a>
@@ -77,7 +78,7 @@
             A few family favourites, picked for you.
           </p>
         </div>
-        <div id="featured" class="recipe-grid"></div>
+        <div id="featured" class="recipe-grid" aria-busy="true"><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div></div>
       </section>
       <section id="recipes" aria-labelledby="recipes-title">
         <div class="section-heading">
@@ -88,14 +89,14 @@
             </p>
           </div>
           <div class="view-tools">
-            <label for="collection" class="sr">Filter by personal list</label
+            <label for="collection" class="sr">Filter by My Recipe Box collection</label
             ><select id="collection">
               <option value="all">All recipes</option>
               <option value="starred">★ Starred recipes</option></select
-            ><label for="sort" class="sr">Sort recipes</label><select id="sort" aria-label="Sort recipes"><option value="az">Alphabetical (A–Z)</option><option value="za">Alphabetical (Z–A)</option><option value="made">Most made</option><option value="rating">Highest rated</option><option value="new">Recently added</option><option value="old">Oldest added</option></select><button id="lists" class="secondary">My lists</button>
+            ><label for="sort" class="sr">Sort recipes</label><select id="sort" aria-label="Sort recipes"><option value="az">Alphabetical (A–Z)</option><option value="za">Alphabetical (Z–A)</option><option value="made">Most made</option><option value="rating">Highest rated</option><option value="new">Recently added</option><option value="old">Oldest added</option></select><button id="lists" class="secondary">My Recipe Box</button>
           </div>
         </div>
-        <div id="grid" class="recipe-grid"></div>
+        <div id="grid" class="recipe-grid" aria-busy="true"><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div><div class="skeleton-card" aria-hidden="true"><span class="skeleton-picture"></span><span class="skeleton-copy"></span><span class="skeleton-copy short"></span></div></div>
         <div id="empty" hidden>
           <h3>No recipes found</h3>
           <p>Try another ingredient or category.</p>
@@ -117,6 +118,6 @@
       </div>
       <div id="dialog-body"></div>
     </dialog>
-    <script type="module" src="app.js?v=20261208-mobile-dialog2"></script>
+    <script type="module" src="app.js?v=20261209-recipe-box"></script>
   </body>
 </html>

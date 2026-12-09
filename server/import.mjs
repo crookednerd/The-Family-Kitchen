@@ -108,6 +108,20 @@ export function socialPreviewImage(html,base){
  }
  return "";
 }
+function importedYield(value) {
+ const first=[value||[]].flat().map(text).find(Boolean)||"";
+ if(!first || /\d\s*[-–]\s*\d/.test(first))return first;
+ const m=first.match(/^(?:serves?|makes?|yield:?|servings?:?)?\s*(\d+(?:\\.\d+)?)(?:\s*(?:servings?|people|portions?|pieces?|cookies?|muffins?|slices?|squares?|bars?))?\s*$/i);
+ return m?m[1]:first;
+}
+function importedDuration(value) {
+ const raw=text(value);
+ const match=raw.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i);
+ if(!match||!match.slice(1).some(x=>x!==undefined))return raw;
+ return [["day",match[1]],["hour",match[2]],["minute",match[3]],["second",match[4]]]
+  .filter(([,n])=>n!==undefined&&Number(n)>0)
+  .map(([name,n])=>Number(n)+" "+name+(Number(n)===1?"":"s")).join(" ")||"0 minutes";
+}
 export function extractRecipe(html, url) {
   const scripts = [
     ...html.matchAll(
@@ -135,9 +149,9 @@ export function extractRecipe(html, url) {
       .map((a) => text(typeof a === "string" ? a : a.name))
       .join(", ")
       .slice(0, 200),
-    servings: [recipe.recipeYield || []].flat().map(text).join(", "),
-    prep_time: text(recipe.prepTime),
-    cook_time: text(recipe.cookTime),
+    servings: importedYield(recipe.recipeYield),
+    prep_time: importedDuration(recipe.prepTime),
+    cook_time: importedDuration(recipe.cookTime),
     link: url,
     image: socialPreviewImage(html,url) || safeImage(recipe.image,url),
   };

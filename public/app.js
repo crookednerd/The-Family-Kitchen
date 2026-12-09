@@ -1,5 +1,5 @@
 import { parseRecognizedText } from "./ocr-parser.js";
-import { parseServings, formatIngredient } from "./measurements.js";
+import { parseServings, formatIngredient, formatDuration, formatServingCount } from "./measurements.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.86.0/+esm";
 import { config } from "./config.js";
 import { createFamily } from "./family.js";
@@ -7,6 +7,11 @@ import { createNutrition } from "./nutrition.js";
 const db = createClient(config.supabaseUrl, config.supabaseKey, {
   auth: { storageKey: "family-kitchen-auth", detectSessionInUrl: true },
 });
+const incomingInvite = (() => {
+ const url=new URL(location.href),token=url.searchParams.get("invite_token"),type=url.searchParams.get("invite_type")==="magiclink"?"magiclink":"invite";
+ if(token){url.searchParams.delete("invite_token");url.searchParams.delete("invite_type");history.replaceState(history.state,"",url.href);}
+ return {token,type};
+})();
 const $ = (s) => document.querySelector(s),
   esc = (s) =>
     String(s ?? "").replace(
@@ -48,15 +53,17 @@ function toast(t) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $("#toast").classList.remove("visible"), 5000);
 }
-function show(html,{recipe=false,root=false}={}) {
+function show(html,{recipe=false,root=false,replace=false}={}) {
   if(root)closeAll();
   lastFocus=document.activeElement;
   const body=$("#dialog-body");
   if(dialog.open&&body.childNodes.length){
-    const fragment=document.createDocumentFragment();
-    while(body.firstChild)fragment.appendChild(body.firstChild);
-    dialogStack.push({fragment,recipe:panelRecipe,expanded:panelExpanded,scroll:dialog.scrollTop});
-    if(dialogStack.length>14)dialogStack.shift();
+    if(!replace){
+      const fragment=document.createDocumentFragment();
+      while(body.firstChild)fragment.appendChild(body.firstChild);
+      dialogStack.push({fragment,recipe:panelRecipe,expanded:panelExpanded,scroll:dialog.scrollTop});
+      if(dialogStack.length>14)dialogStack.shift();
+    }
     dialog.close();
   }
   body.innerHTML=html;
@@ -250,6 +257,7 @@ function render() {
     return alpha;
   });
   $("#grid").innerHTML = ordered.slice(0, limit).map(card).join("");
+  $("#grid").setAttribute("aria-busy","false");
   bindCards($("#grid"));
   $("#count").textContent =
     `${f.length} ${f.length === 1 ? "recipe" : "recipes"}${category === "All recipes" ? "" : " · " + category}`;
@@ -280,6 +288,7 @@ function renderFeatured() {
     ? "The latest recipes shared around our table."
     : "A few recipes picked at random from our family collection.";
   $("#featured").innerHTML = data.map(card).join("");
+  $("#featured").setAttribute("aria-busy","false");
   bindCards($("#featured"));
 }
 $("#category-toggle").onclick = () => {
@@ -326,34 +335,23 @@ window.addEventListener(
   { passive: true },
 );
 async function load() {
-  const base = await Promise.all([
-    fetch("recipes.json").then((r) => r.json()),
-    fetch("images.json").then((r) => r.json()),
-  ]);
-  recipes = base[0];
-  images = base[1];
-  const { data, error } = await db
-    .from("fk_recipes")
-    .select("*")
-    .order("created_at", { ascending: false, nullsFirst: false });
-  if (!error && data?.length) recipes = data;
-  else
-    toast(
-      "Showing the saved recipe collection. Live updates are temporarily unavailable.",
-    );
-  categories.push(...[...new Set(recipes.map((r) => r.category))].sort());
-  $("#category").innerHTML = ["All recipes", ...categories]
-    .map((c) => `<option>${esc(c)}</option>`)
-    .join("");
-  picks = [...recipes].sort(() => Math.random() - 0.5).slice(0, 4);
-  await loadRatings();
-  await Promise.all([loadUser(),nutrition.load()]);
-  render();
-  const id = new URLSearchParams(location.search).get("recipe");
-  if (id) {
-    const r = recipes.find((r) => r.id === id);
-    if (r) openRecipe(r);
-  }
+ const [backup,art,live]=await Promise.allSettled([
+  fetch("recipes.json").then(r=>{if(!r.ok)throw Error("Backup unavailable");return r.json();}),
+  fetch("images.json").then(r=>{if(!r.ok)throw Error("Artwork unavailable");return r.json();}),
+  db.from("fk_recipes").select("*").order("created_at",{ascending:false,nullsFirst:false})
+ ]);
+ images=art.status==="fulfilled"?art.value:{};
+ recipes=live.status==="fulfilled"&&!live.value.error&&live.value.data?.length?live.value.data:backup.status==="fulfilled"?backup.value:[];
+ if(!recipes.length)throw Error("Could not load recipes. Please refresh to retry.");
+ if(live.status!=="fulfilled"||live.value.error)toast("Live recipes are temporarily unavailable. Showing the saved collection.");
+ categories.splice(0,categories.length,...[...new Set(recipes.map(r=>r.category))].sort());
+ $("#category").innerHTML=["All recipes",...categories].map(c=>`<option>${esc(c)}</option>`).join("");
+ picks=[...recipes].sort(()=>Math.random()-.5).slice(0,4);
+ render();
+ const id=new URLSearchParams(location.search).get("recipe");
+ await Promise.allSettled([loadRatings(),loadUser(),nutrition.load()]);
+ render();
+ if(id){const r=recipes.find(r=>r.id===id);if(r)openRecipe(r);}
 }
 async function loadRatings() {
   const { data } = await db.rpc("fk_rating_summary");
@@ -428,12 +426,12 @@ async function star(id) {
   );
 }
 
-async function familyCollections(r=null){
+async function familyCollections(r=null,{replace=false}={}){
 const {data,error}=await db.from("fk_family_collections").select("id,name,fk_family_collection_recipes(recipe_id)").order("name");if(error)return toast(error.message);
-show('<h2 id="dialog-title">Family collections</h2><form id="family-create" class="form"><label>New collection<input name="name" maxlength="80" required></label><button class="primary">Create</button></form>'+data.map(c=>'<details><summary>'+esc(c.name)+' ('+c.fk_family_collection_recipes.length+')</summary>'+c.fk_family_collection_recipes.map(x=>{const recipe=recipes.find(y=>y.id===x.recipe_id);return recipe?'<p><button class="text-btn" data-family-open="'+esc(recipe.id)+'">'+esc(recipe.title)+'</button></p>':''}).join("")+(r?'<button class="secondary" data-family-add="'+esc(c.id)+'">Add this recipe</button>':'')+'</details>').join(""));
-$("#family-create").onsubmit=async e=>{e.preventDefault();const {error}=await db.from("fk_family_collections").insert({name:new FormData(e.target).get("name").trim()});if(error)return toast(error.message);familyCollections(r);};
+show('<h2 id="dialog-title">Family collections</h2><form id="family-create" class="form"><label>New collection<input name="name" maxlength="80" required></label><button class="primary">Create</button></form>'+data.map(c=>'<details><summary>'+esc(c.name)+' ('+c.fk_family_collection_recipes.length+')</summary>'+c.fk_family_collection_recipes.map(x=>{const recipe=recipes.find(y=>y.id===x.recipe_id);return recipe?'<p><button class="text-btn" data-family-open="'+esc(recipe.id)+'">'+esc(recipe.title)+'</button></p>':''}).join("")+(r?'<button class="secondary" data-family-add="'+esc(c.id)+'">Add this recipe</button>':'')+'</details>').join(""),{replace});
+$("#family-create").onsubmit=async e=>{e.preventDefault();const {error}=await db.from("fk_family_collections").insert({name:new FormData(e.target).get("name").trim()});if(error)return toast(error.message);familyCollections(r,{replace:true});toast("Family collection created.");};
 $$("[data-family-open]").forEach(b=>b.onclick=()=>openRecipe(recipes.find(x=>x.id===b.dataset.familyOpen)));
-$$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r);});
+$$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r,{replace:true});});
 }
 
 const editableFields=["title","description","category","ingredients","steps","link","notes","servings","prep_time","cook_time"];
@@ -478,7 +476,7 @@ async function editRecipe(r){
    const {data,error}=await db.from("fk_recipes").update(values).eq("id",r.id).select().single();
    if(error)throw error;
    recipes=recipes.map(x=>x.id===r.id?data:x);
-   await family.load();render();close();openRecipe(data);toast("Recipe updated");
+   await Promise.allSettled([family.load()]);render();closeAll();openRecipe(data);toast("Recipe updated");
    if(r.ingredients!==data.ingredients||r.servings!==data.servings)nutrition.calculate(data).then(()=>toast("Nutrition calculation updated")).catch(e=>console.warn("Nutrition update unavailable:",e.message));
   }catch(err){toast(err.message);button.disabled=false;}
  };
@@ -534,14 +532,16 @@ async function madeIt(r){
     const rating=await db.from("fk_ratings").upsert({user_id:session.user.id,recipe_id:r.id,stars});
     if(rating.error)toast("Made It! saved, but your rating could not be saved: "+rating.error.message);
    }
-   await Promise.all([loadRecipePhotos(),loadRatings(),loadMadeCounts(),family.load()]);
+   await Promise.allSettled([loadRecipePhotos(),loadRatings(),loadMadeCounts(),family.load()]);
    render();closeAll();steamRecipeCard(r.id);toast("Made It! Your family recipe box has been updated.");
   }catch(error){
    // Uploaded objects that are not referenced by a saved post may safely be removed.
    const saved=await db.from("fk_cooking_posts").select("photo_path").eq("recipe_id",r.id).in("photo_path",uploaded.length?uploaded:["__none__"]);
-   const used=new Set((saved.data||[]).map(row=>row.photo_path));
-   const unused=uploaded.filter(path=>!used.has(path));
-   if(unused.length)await db.storage.from("family-kitchen-uploads").remove(unused);
+   if(!saved.error){
+     const used=new Set((saved.data||[]).map(row=>row.photo_path));
+     const unused=uploaded.filter(path=>!used.has(path));
+     if(unused.length)await db.storage.from("family-kitchen-uploads").remove(unused);
+   }
    status.textContent=error.message;button.disabled=false;
   }
  };
@@ -558,15 +558,15 @@ function openRecipe(r) {
     url = safeUrl(r.link);
   show(
     `<article class="recipe-detail"><img class="recipe-hero" src="${esc(imageFor(r))}" alt="${esc(imageAlt(r))}" referrerpolicy="no-referrer" data-photo-fallback="${esc(categoryImage(r))}"><p class="eyebrow">${esc(r.category)}</p><h2 id="dialog-title">${esc(r.title)}</h2>${authorName(r) ? `<p class="attribution">${family.recipeAuthor(r)}</p>` : ""}${attributionEditor(r)}${r.description ? `<p class="description">${esc(r.description)}</p>` : ""}${[
-      r.servings && "Serves " + r.servings,
-      r.prep_time && "Prep: " + r.prep_time,
-      r.cook_time && "Cook: " + r.cook_time,
+      r.servings && "Serves " + formatServingCount(r.servings),
+      r.prep_time && "Prep: " + formatDuration(r.prep_time),
+      r.cook_time && "Cook: " + formatDuration(r.cook_time),
     ]
       .filter(Boolean)
       .map((x) => `<span>${esc(x)} · </span>`)
       .join(
         "",
-      )}<div class="recipe-primary-actions" id="recipe-primary-actions"></div>${ingredients.length ? `<section class="recipe-cooking-controls" aria-label="Cooking measurements"><div class="recipe-serving-control"><div><strong>Servings</strong>${!servingInfo?`<small>Set a serving count in Edit recipe to enable scaling.</small>`:""}</div>${servingInfo?`<div class="recipe-stepper"><button type="button" id="recipe-serving-down" aria-label="Decrease servings">−</button><output id="recipe-servings-value" aria-live="polite">${servingInfo}</output><button type="button" id="recipe-serving-up" aria-label="Increase servings">+</button></div>`:""}</div><label class="recipe-unit-label" for="recipe-unit-mode">Measure ingredients<select id="recipe-unit-mode"><option value="original">Original measurements</option><option value="cups">Cups &amp; spoons</option><option value="metric">Grams &amp; mL</option></select></label><p class="recipe-conversion-note">Conversions are approximate; unknown ingredients keep their original units.</p></section><h3>Ingredients</h3><ul id="recipe-ingredient-list">${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to list</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
+      )}<div class="recipe-primary-actions" id="recipe-primary-actions"></div>${ingredients.length ? `<section class="recipe-cooking-controls" aria-label="Cooking measurements"><div class="recipe-serving-control"><div><strong>Servings</strong>${!servingInfo?`<small>Set a serving count in Edit recipe to enable scaling.</small>`:""}</div>${servingInfo?`<div class="recipe-stepper"><button type="button" id="recipe-serving-down" aria-label="Decrease servings">−</button><output id="recipe-servings-value" aria-live="polite">${servingInfo}</output><button type="button" id="recipe-serving-up" aria-label="Increase servings">+</button></div>`:""}</div><label class="recipe-unit-label" for="recipe-unit-mode">Measure ingredients<select id="recipe-unit-mode"><option value="original">Original measurements</option><option value="cups">Cups &amp; spoons</option><option value="metric">Grams &amp; mL</option></select></label><p class="recipe-conversion-note">Conversions are approximate; unknown ingredients keep their original units.</p></section><h3>Ingredients</h3><ul id="recipe-ingredient-list">${ingredients.map((x) => `<li>${esc(x.replace(/\s*\|\s*/, " "))}</li>`).join("")}</ul>` : ""}${steps.length ? `<h3>Instructions</h3><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${r.notes ? `<h3>Family notes</h3><p class="description">${esc(r.notes)}</p>` : ""}${!ingredients.length && !steps.length ? '<p class="notice">This recipe has no typed ingredients or instructions yet. Check the original below if one is attached.</p>' : ""}${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View original recipe ↗</a></p>` : ""}${r.attachment_path ? '<button id="attachment" class="secondary">Open original upload ↗</button>' : ""}${nutrition.display(r,esc)}<div class="actions"><button id="save-list" class="secondary">Save to My Recipe Box</button><button id="print" class="secondary">Print recipe</button><button id="share" class="secondary">Copy link</button></div></article>`,
     {recipe:true});
   bindPhotoFallback($("#dialog-body"));
    const unitSelect=$("#recipe-unit-mode"),ingredientList=$("#recipe-ingredient-list");
@@ -589,7 +589,7 @@ function openRecipe(r) {
     const makeAction=(label,fn,kind)=>{const b=document.createElement("button");b.type="button";b.className=kind;b.textContent=label;b.onclick=fn;return b;};
     primaryActions.append(
       makeAction("🍳 Made It!",()=>madeIt(r),"primary"),
-      makeAction("♡ Save to list",()=>saveToList(r),"secondary")
+      makeAction("♡ Save to My Recipe Box",()=>saveToList(r),"secondary")
     );
     $("#save-list").remove();
     if(canEditRecipe(r))actions.prepend(makeAction("Edit recipe",()=>editRecipe(r),"secondary"));
@@ -677,7 +677,7 @@ function account({root=true}={}) {
   current = null;
   if (session) {
     show(
-      `<div class="kitchen-home"><div class="kitchen-intro"><p class="eyebrow">YOUR FAMILY RECIPE BOX</p><h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p></div>${member ? '<p class="muted kitchen-sync">Your stars and personal lists sync when you sign in on another device.</p><div class="kitchen-actions"><button id="my-lists" class="secondary">Manage my lists</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button></div>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<div class="kitchen-admin-actions"><h3>Family management</h3><div class="kitchen-actions"><button id="members" class="secondary">Manage family members</button><button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button>' : ""}${(member?.role === "admin" || member?.can_edit_recipes) ? '<button id="export-recipes" class="secondary">Export recipes</button></div></div>' : ""}<div class="kitchen-session"><button id="logout" class="secondary">Sign out</button></div></div>`,
+      `<div class="kitchen-home"><div class="kitchen-intro"><p class="eyebrow">YOUR FAMILY RECIPE BOX</p><h2 id="dialog-title">Your kitchen</h2><p>${esc(member?.display_name||session.user.email)} · ${member?.role==="admin"?"Owner":member?.can_edit_recipes?"Recipe editor":"Family member"}</p></div>${member ? '<p class="muted kitchen-sync">Your stars and personal lists sync when you sign in on another device.</p><div class="kitchen-actions"><button id="my-lists" class="secondary">My Recipe Box</button><button id="family-directory" class="secondary">Meet the family</button><button id="my-profile" class="secondary">My foodie profile</button><button id="family-collections" class="secondary">Family collections</button></div>' : '<p class="notice">This account has not been added to Family Kitchen yet. Ask Crystal to add your email address.</p>'}${(member?.role === "admin" || member?.can_edit_recipes) ? '<div class="kitchen-admin-actions"><h3>Family management</h3><div class="kitchen-actions"><button id="members" class="secondary">Manage family members</button><button id="backfill-nutrition" class="secondary">Backfill Canadian nutrition</button>' : ""}${(member?.role === "admin" || member?.can_edit_recipes) ? '<button id="export-recipes" class="secondary">Export recipes</button></div></div>' : ""}<div class="kitchen-session"><button id="logout" class="secondary">Sign out</button></div></div>`,
     );
     $("#logout").onclick = async () => {
       await db.auth.signOut();
@@ -700,6 +700,8 @@ function account({root=true}={}) {
   );
   $("#auth").onsubmit = async (e) => {
     e.preventDefault();
+    const button=e.target.querySelector('[type="submit"]');if(button.disabled)return;
+    button.disabled=true;button.textContent="Signing in…";
     const f = new FormData(e.target);
     const { error } = await db.auth.signInWithPassword({
       email: f.get("email"),
@@ -707,6 +709,7 @@ function account({root=true}={}) {
     });
     if (error) {
       $("#auth-message").textContent = error.message;
+      button.disabled=false;button.textContent="Sign in";
       return;
     }
     await loadUser();
@@ -728,66 +731,82 @@ function account({root=true}={}) {
 $("#account").onclick = () => account({root:true});
 $("#family-nav").onclick = () => {closeAll();family.openFamily();};
 $("#family-all")?.addEventListener("click",family.openFamily);
-function manageLists() {
-  if (!needMember()) return;
-  current = null;
-  show(
-    `<h2 id="dialog-title">Your personal lists</h2><p>Only you can see these lists.</p><form id="new-list" class="form"><label>New list name<input name="name" maxlength="60" required placeholder="Weeknight dinners"></label><button class="primary">Create list</button></form><div>${lists.map((l) => `<div class="list-row"><span>${esc(l.name)}</span><button class="text-btn" data-delete-list="${esc(l.name)}">Delete</button></div>`).join("")}</div>`,
-  );
-  $("#new-list").onsubmit = async (e) => {
-    e.preventDefault();
-    const name = e.target.elements.name.value.trim();
-    if (!name || name === "Starred") return toast("Choose another list name");
-    const { error } = await db.from("fk_lists").insert({ name });
-    if (error) return toast(error.message);
-    await loadUser();
-    manageLists();
-  };
-  $$("[data-delete-list]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const name = b.dataset.deleteList;
-        const { error } = await db
-          .from("fk_saved")
-          .delete()
-          .eq("list_name", name);
-        if (error) return toast(error.message);
-        const d = await db.from("fk_lists").delete().eq("name", name);
-        if (d.error) return toast(d.error.message);
-        if (collection === "list:" + name) collection = "all";
-        await loadUser();
-        render();
-        manageLists();
-      }),
-  );
+
+function validBoxName(value, original="") {
+ const name=String(value||"").trim().replace(/\s+/g," ");
+ if(!name||name.length>60)throw Error("Use a name between 1 and 60 characters.");
+ if(name.toLowerCase()==="starred")throw Error("Starred is reserved for favourites.");
+ if(lists.some(l=>l.name.toLowerCase()===name.toLowerCase()&&l.name!==original))throw Error("A recipe box already has that name.");
+ return name;
 }
-$("#lists").onclick = manageLists;
-function saveToList(r) {
-  if (!needMember()) return;
-  show(
-    `<h2 id="dialog-title">Save ${esc(r.title)}</h2><p>Choose any of your personal lists.</p>${lists.length ? lists.map((l) => `<div class="list-row"><span>${esc(l.name)}</span><button class="secondary" data-list="${esc(l.name)}">${saved.some((x) => x.recipe_id === r.id && x.list_name === l.name) ? "Remove" : "Save"}</button></div>`).join("") : "<p>No lists yet. Create one to start your own collection.</p>"}<p><button id="create-list" class="secondary">Manage lists</button></p>`,
-  );
-  $("#create-list").onclick = manageLists;
-  $$("[data-list]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const name = b.dataset.list,
-          has = saved.some((x) => x.recipe_id === r.id && x.list_name === name);
-        const { error } = has
-          ? await db
-              .from("fk_saved")
-              .delete()
-              .eq("recipe_id", r.id)
-              .eq("list_name", name)
-          : await db
-              .from("fk_saved")
-              .insert({ recipe_id: r.id, list_name: name });
-        if (error) return toast(error.message);
-        await loadUser();
-        render();
-        saveToList(r);
-      }),
-  );
+function manageLists({replace=false}={}) {
+ if(!needMember())return;
+ current=null;
+ const rows=lists.map(l=>{
+  const count=saved.filter(x=>x.list_name===l.name).length;
+  return `<article class="recipe-box-row"><div class="recipe-box-info"><strong>${esc(l.name)}</strong><small>${count} ${count===1?"recipe":"recipes"}</small></div><div class="recipe-box-actions"><button class="secondary" type="button" data-view-list="${esc(l.name)}">View recipes</button><button class="secondary" type="button" data-rename-list="${esc(l.name)}">Rename</button><button class="text-btn" type="button" data-delete-list="${esc(l.name)}">Delete</button></div></article>`;
+ }).join("");
+ show(`<div class="recipe-box"><p class="eyebrow">JUST FOR YOU</p><h2 id="dialog-title">My Recipe Box</h2><p class="muted">Your private collections, saved across devices. Family collections are separate.</p><form id="new-list" class="form recipe-box-create"><label>New recipe box name<input name="name" maxlength="60" required placeholder="Weeknight dinners"></label><button class="primary" type="submit">Create recipe box</button><p class="error" id="list-create-error" role="alert"></p></form><div class="recipe-box-list">${rows||'<p class="notice">No collections yet. Create your first recipe box to get started.</p>'}</div></div>`,{replace});
+ $("#new-list").onsubmit=async e=>{
+  e.preventDefault();const b=e.target.querySelector('[type="submit"]');if(b.disabled)return;b.disabled=true;b.textContent="Creating…";
+  try{
+   const name=validBoxName(e.target.elements.name.value);
+   const {error}=await db.from("fk_lists").insert({name});if(error)throw error;
+   await loadUser();render();manageLists({replace:true});toast("Recipe box created.");
+  }catch(error){$("#list-create-error").textContent=error.message;b.disabled=false;b.textContent="Create recipe box";}
+ };
+ $$("[data-view-list]").forEach(b=>b.onclick=()=>manageListDetail(b.dataset.viewList));
+ $$("[data-rename-list]").forEach(b=>b.onclick=()=>renameList(b.dataset.renameList));
+ $$("[data-delete-list]").forEach(b=>b.onclick=async()=>{
+  const name=b.dataset.deleteList,count=saved.filter(x=>x.list_name===name).length;
+  if(!confirm(`Delete "${name}" and remove ${count} saved ${count===1?"recipe":"recipes"} from this box? The original recipes stay in the cookbook.`))return;
+  b.disabled=true;
+  const {error}=await db.rpc("fk_delete_list",{p_name:name});
+  if(error){toast(error.message);b.disabled=false;return;}
+  if(collection==="list:"+name)collection="all";
+  await loadUser();render();manageLists({replace:true});toast("Recipe box deleted; the original recipes remain.");
+ });
+}
+function renameList(oldName) {
+ show(`<div class="recipe-box"><h2 id="dialog-title">Rename recipe box</h2><p class="muted">All saved recipes will stay in this box.</p><form id="rename-list-form" class="form"><label>Recipe box name<input name="name" maxlength="60" required value="${esc(oldName)}"></label><div class="actions"><button class="primary" type="submit">Save name</button><button class="secondary" type="button" id="rename-cancel">Cancel</button></div><p class="error" role="alert" id="rename-list-error"></p></form></div>`);
+ $("#rename-cancel").onclick=close;
+ $("#rename-list-form").onsubmit=async e=>{
+  e.preventDefault();const b=e.target.querySelector('[type="submit"]');if(b.disabled)return;b.disabled=true;b.textContent="Saving…";
+  try{
+   const name=validBoxName(e.target.elements.name.value,oldName);
+   if(name!==oldName){
+    const {error}=await db.rpc("fk_rename_list",{p_old_name:oldName,p_new_name:name});if(error)throw error;
+    if(collection==="list:"+oldName)collection="list:"+name;
+   }
+   await loadUser();render();close();manageLists({replace:true});toast("Recipe box renamed.");
+  }catch(error){$("#rename-list-error").textContent=error.message;b.disabled=false;b.textContent="Save name";}
+ };
+}
+function manageListDetail(name,{replace=false}={}) {
+ const chosen=saved.filter(x=>x.list_name===name).map(x=>recipes.find(r=>r.id===x.recipe_id)).filter(Boolean);
+ show(`<div class="recipe-box"><button id="box-back" class="text-btn" type="button">← My Recipe Box</button><h2 id="dialog-title">${esc(name)}</h2><p class="muted">${chosen.length} ${chosen.length===1?"recipe":"recipes"} in this collection.</p>${chosen.length?'<div class="recipe-grid recipe-box-grid">'+chosen.map(card).join("")+'</div>':'<p class="notice">Nothing saved here yet. Open a recipe and choose Save to My Recipe Box.</p>'}${chosen.map(r=>`<div class="recipe-box-removal"><span>${esc(r.title)}</span><button class="text-btn" type="button" data-unbox-recipe="${esc(r.id)}">Remove from box</button></div>`).join("")}</div>`,{replace});
+ $("#box-back").onclick=close;
+ bindCards($("#dialog-body"));
+ $$("[data-unbox-recipe]").forEach(b=>b.onclick=async()=>{
+  const r=recipes.find(r=>r.id===b.dataset.unboxRecipe);
+  if(!r||!confirm(`Remove "${r.title}" from "${name}"? It will stay in the shared cookbook.`))return;
+  b.disabled=true;
+  const {error}=await db.from("fk_saved").delete().eq("recipe_id",r.id).eq("list_name",name);
+  if(error){toast(error.message);b.disabled=false;return;}
+  await loadUser();render();manageListDetail(name,{replace:true});toast("Removed from My Recipe Box.");
+ });
+}
+$("#lists").onclick=()=>manageLists();
+function saveToList(r,{replace=false}={}) {
+ if(!needMember())return;
+ show(`<h2 id="dialog-title">Save ${esc(r.title)}</h2><p>Choose a collection in My Recipe Box.</p>${lists.length?lists.map(l=>`<div class="list-row"><span>${esc(l.name)}</span><button class="secondary" type="button" data-list="${esc(l.name)}">${saved.some(x=>x.recipe_id===r.id&&x.list_name===l.name)?"Remove":"Save"}</button></div>`).join(""):'<p>No collections yet. Create one to organize your favourites.</p>'}<p><button id="create-list" class="secondary" type="button">Manage My Recipe Box</button></p>`,{replace});
+ $("#create-list").onclick=()=>manageLists();
+ $$("[data-list]").forEach(b=>b.onclick=async()=>{
+  if(b.disabled)return;const name=b.dataset.list,has=saved.some(x=>x.recipe_id===r.id&&x.list_name===name);b.disabled=true;
+  const {error}=has?await db.from("fk_saved").delete().eq("recipe_id",r.id).eq("list_name",name):await db.from("fk_saved").insert({recipe_id:r.id,list_name:name});
+  if(error){toast(error.message);b.disabled=false;return;}
+  await loadUser();render();saveToList(r,{replace:true});toast(has?"Removed from My Recipe Box.":"Saved to My Recipe Box.");
+ });
 }
 async function manageMembers() {
  if(!family.isManager())return toast("Family editor access required.");
@@ -804,12 +823,12 @@ async function manageMembers() {
    const profile=family.profileForMember(m);
    const name=validName(m)?m.display_name||profile?.display_name:m.email.split("@")[0];
    const role=m.role==="admin"?"Owner":m.can_edit_recipes?"Editor":"Member";
-   return '<article class="member-row"><div class="membership-identity">'+(profile?family.avatar(profile,"tiny"):'<span class="family-avatar placeholder tiny">?</span>')+'<div class="member-name"><strong>'+esc(name)+'</strong><small>'+esc(m.email)+'</small><small>'+esc(family.foodieLabel(profile?.id))+'</small></div></div><div class="member-controls">'+(m.role==="admin"?'<span class="member-owner">Owner · protected</span>':'<label class="role-label">Access<select data-member-role="'+esc(m.email)+'" aria-label="Change access for '+esc(name)+'"><option value="member" '+(!m.can_edit_recipes?"selected":"")+'>Member</option><option value="editor" '+(m.can_edit_recipes?"selected":"")+'>Editor</option></select></label><button class="secondary" data-invite-member="'+esc(m.email)+'">Send magic link</button><button class="secondary" data-remove-member="'+esc(m.email)+'">Remove access</button>')+(profile?'<button class="secondary" data-member-profile="'+esc(profile.id)+'">View profile</button>':"")+'</div></article>';
+   return '<article class="member-row"><div class="membership-identity">'+(profile?family.avatar(profile,"tiny"):'<span class="family-avatar placeholder tiny">?</span>')+'<div class="member-name"><div class="member-name-line"><strong>'+esc(name)+'</strong>'+(m.role==="admin"?'':'<button type="button" class="text-btn member-magic-link" data-invite-member="'+esc(m.email)+'" aria-label="Generate one-use magic link for '+esc(name)+'">Magic link</button>')+'</div><small>'+esc(m.email)+'</small><small>'+esc(family.foodieLabel(profile?.id))+'</small></div></div><div class="member-controls">'+(m.role==="admin"?'<span class="member-owner">Owner · protected</span>':'<label class="role-label">Access<select data-member-role="'+esc(m.email)+'" aria-label="Change access for '+esc(name)+'"><option value="member" '+(!m.can_edit_recipes?"selected":"")+'>Member</option><option value="editor" '+(m.can_edit_recipes?"selected":"")+'>Editor</option></select></label><button class="secondary" data-remove-member="'+esc(m.email)+'">Remove access</button>')+(profile?'<button class="secondary" data-member-profile="'+esc(profile.id)+'">View profile</button>':"")+'</div></article>';
  };
  show('<h2 id="dialog-title">Manage family</h2><p class="muted">Editors can invite members, change access and manage family profiles. Owner access is protected.</p><form id="member-form" class="form member-invite"><label>Member email<input name="email" type="email" required autocomplete="off"></label><label>Name (optional)<input name="display_name" maxlength="120" placeholder="They can fill this out later"></label><button type="submit" class="primary">Add member & generate link</button></form><div id="invite-result" role="status" aria-live="polite"></div><div class="member-list">'+named.map(memberRow).join("")+'</div><details class="pending-members"><summary>Profiles awaiting setup ('+pending.length+')</summary><p class="muted">These members will appear in the family directory after adding their first name.</p><div class="member-list">'+pending.map(memberRow).join("")+'</div></details>');
  const result=$("#invite-result");
  function displayLink(link,message){
-  result.innerHTML=link?'<p class="notice">'+esc(message||"Share this one-use private link with your family member.")+'</p><label>Private magic link<input id="invite-link" readonly value="'+esc(link)+'"></label><div class="actions"><button id="copy-invite" class="secondary">Copy link</button><button id="send-invite" class="secondary">Send by email</button></div>':'<p class="notice">'+esc(message||"Member updated")+'</p>';
+  result.innerHTML=link?'<p class="notice">'+esc(message||"Share this one-use private link promptly; it will expire. Do not post it publicly.")+'</p><label>Private magic link<input id="invite-link" readonly value="'+esc(link)+'"></label><div class="actions"><button id="copy-invite" class="secondary">Copy link</button><button id="send-invite" class="secondary">Send by email</button></div>':'<p class="notice">'+esc(message||"Member updated")+'</p>';
   $("#copy-invite")?.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(link);toast("Invitation link copied");}catch{toast("Select the link above to copy it.");}});
   $("#send-invite")?.addEventListener("click",()=>{location.href="mailto:?subject="+encodeURIComponent("You're invited to The Family Kitchen")+"&body="+encodeURIComponent("Here is your private Family Kitchen sign-in link:\n"+link+"\n\nPlease keep this link private.");});
  }
@@ -853,7 +872,7 @@ $("#add").onclick = () => {
   submissionForm("manual");
 };
 function contributorName(){return family.displayName(family.myId(),member?.display_name||session?.user?.email?.split("@")[0]||"");}
-function submissionForm(mode) {
+function submissionForm(mode,{replace=false}={}) {
   current = null;
   show(
     `<h2 id="dialog-title">Add to the recipe box</h2><p>A new favourite, an old family classic—there's room for both.</p><div class="tabs" role="group" aria-label="Submission type">${[
@@ -876,7 +895,7 @@ function submissionForm(mode) {
       .join(
         "",
       )}</select></label><label>Recipe contributor<input readonly value="${esc(contributorName())}"></label></div><label>Ingredients<small>One ingredient per line, including its quantity and unit.</small><textarea name="ingredients" maxlength="40000">${esc(submission.ingredients || "")}</textarea></label><label>Instructions<small>One step per line.</small><textarea name="steps" maxlength="60000">${esc(submission.steps || "")}</textarea></label><div class="row"><label>Servings<input name="servings" value="${esc(submission.servings || "")}" maxlength="100"></label><label>Prep time<input name="prep_time" value="${esc(submission.prep_time || "")}" maxlength="100"></label></div><label>Cook time<input name="cook_time" value="${esc(submission.cook_time || "")}" maxlength="100"></label><label>Family notes<textarea name="notes" maxlength="10000">${esc(submission.notes || "")}</textarea></label><label>Original recipe URL<input name="link" type="url" value="${esc(submission.link || "")}"></label><input type="hidden" name="image" value="${esc(submission.image || "")}">${submission.image?`<div class="imported-photo-preview"><img src="${esc(submission.image)}" alt="Photo provided by the original recipe website" referrerpolicy="no-referrer" loading="lazy"><div><strong>Recipe image found</strong><small>From the original website. Your family photos remain separate.</small><button id="remove-import-photo" type="button" class="secondary">Remove imported image</button></div></div>`:""}<p id="submit-message" role="alert" class="error"></p><button id="publish" class="primary">Share recipe</button><p class="muted">Your recipe will appear immediately. Please check the details before sharing.</p></form>`,
-  );
+  {replace});
   $$("[data-mode]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -884,7 +903,7 @@ function submissionForm(mode) {
           ...submission,
           ...Object.fromEntries(new FormData($("#submission"))),
         };
-        submissionForm(b.dataset.mode);
+        submissionForm(b.dataset.mode,{replace:true});
       }),
   );
   $("#import-form")?.addEventListener("submit", async (e) => {
@@ -910,7 +929,7 @@ function submissionForm(mode) {
         ...Object.fromEntries(new FormData($("#submission"))),
         ...data,
       };
-      submissionForm("url");
+      submissionForm("url",{replace:true});
       toast("Details imported. Review them before sharing.");
     } catch (err) {
       toast(err.message);
@@ -1003,8 +1022,10 @@ function submissionForm(mode) {
   $("#submission").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#publish");
+    if (b.disabled) return;
     b.disabled = true;
-    let attachment_path = null;
+    b.textContent="Sharing…";
+    let attachment_path = null, persisted=false;
     try {
       const data = Object.fromEntries(new FormData(e.target));
       data.author = contributorName();
@@ -1041,20 +1062,22 @@ function submissionForm(mode) {
         .select()
         .single();
       if (error) throw error;
+      persisted=true;
       recipes.unshift(result);
       nutrition.calculate(result).catch(error=>console.warn("Nutrition calculation unavailable:",error.message));
-      await family.load();
+      await Promise.allSettled([family.load()]);
       render();
-      close();
+      closeAll();
       toast("Your recipe has been added!");
 
     } catch (err) {
-      if (attachment_path)
+      if (attachment_path && !persisted)
         await db.storage
           .from("family-kitchen-uploads")
           .remove([attachment_path]);
       $("#submit-message").textContent = err.message;
       b.disabled = false;
+      b.textContent="Share recipe";
     }
   };
 }
@@ -1085,7 +1108,7 @@ db.auth.onAuthStateChange((event) => {
           password: e.target.password.value,
         });
         if (error) return toast(error.message);
-        close();
+        closeAll();
         toast("Password updated");
       };
     }, 0);
@@ -1093,19 +1116,18 @@ db.auth.onAuthStateChange((event) => {
 load()
   .then(acceptInvite)
   .catch((e) => {
+    $("#grid").setAttribute("aria-busy","false");
+    $("#featured").setAttribute("aria-busy","false");
+    $("#grid").innerHTML='<p class="notice" role="alert">Could not load recipes. Please refresh to try again.</p>';
+    $("#featured").replaceChildren();
     $("#count").textContent =
       "The recipe box could not load. Please refresh to try again.";
     toast(e.message);
   });
 
 async function acceptInvite() {
-  const url = new URL(location.href);
-  const token = url.searchParams.get("invite_token");
-  const inviteType = url.searchParams.get("invite_type")==="magiclink"?"magiclink":"invite";
-  if (!token) return;
-  url.searchParams.delete("invite_token");
-  url.searchParams.delete("invite_type");
-  history.replaceState(null, "", url);
+  const {token,type:inviteType}=incomingInvite;
+  if(!token)return;
   const { error } = await db.auth.verifyOtp({
     token_hash: token,
     type: inviteType,
@@ -1126,7 +1148,7 @@ async function acceptInvite() {
       password: e.target.password.value,
     });
     if (error) return toast(error.message);
-    close();
+    closeAll();
     toast("Your kitchen is ready!");
   };
 }

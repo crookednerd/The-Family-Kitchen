@@ -1179,3 +1179,48 @@ dialog.recipe-side-panel.panel-expanded .dialog-top{max-width:780px;margin:0 aut
     padding: 16px;
   }
 }
+
+/* Recipe Box: deliberate 8/16/24/32 spacing without changing the existing visual palette. */
+.recipe-box{display:grid;gap:24px;min-width:0;width:100%;max-width:100%}
+.recipe-box>:is(h2,p){margin:0}
+.recipe-box-list{display:grid;gap:12px}
+.recipe-box-create{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;background:var(--paper);border:1px solid var(--oat);border-radius:16px;padding:20px}
+.recipe-box-create>.error{grid-column:1/-1;margin:0}
+.recipe-box-create button{min-height:44px}
+.recipe-box-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;border:1px solid var(--oat);border-radius:14px;padding:16px;background:#fffaf4;min-width:0}
+.recipe-box-info{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.recipe-box-info strong{font-size:1.06rem}
+.recipe-box-info small{color:var(--text-secondary)}
+.recipe-box-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.recipe-box-actions button{min-height:44px;padding:9px 13px}
+.recipe-box-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:16px;align-items:start}
+.recipe-box-removal{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--oat);padding:12px 0;min-width:0}
+.recipe-box-removal span{overflow-wrap:anywhere;min-width:0;flex:1}
+.recipe-box-removal button{min-height:44px;flex:0 0 auto}
+#box-back{justify-self:start;min-height:44px}
+.member-name-line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+.member-name-line strong{overflow-wrap:anywhere}
+.member-magic-link{font-size:.83rem;min-height:44px;padding:8px 12px;white-space:nowrap}
+.skeleton-card{overflow:hidden;border:1px solid var(--oat);border-radius:14px;background:#fffaf4;padding-bottom:18px;display:grid;gap:12px}
+.skeleton-picture{aspect-ratio:400/258;background:#e7dbcb}
+.skeleton-copy{height:14px;margin:0 16px;border-radius:5px;background:#e7dbcb}
+.skeleton-copy.short{width:48%}
+@media(prefers-reduced-motion:no-preference){
+ .skeleton-card span{background-image:linear-gradient(110deg,transparent 15%,#ffffff80 45%,transparent 75%);background-size:220% 100%;animation:fk-skeleton 1.8s ease-in-out infinite}
+ @keyframes fk-skeleton{to{background-position-x:-220%}}
+}
+#dialog-body,.recipe-box,.recipe-box-row,.recipe-box-grid{min-width:0;max-width:100%}
+#dialog-body{overflow-wrap:anywhere}
+@media(max-width:600px){
+ .recipe-box{gap:16px}
+ .recipe-box-create{grid-template-columns:minmax(0,1fr);padding:16px}
+ .recipe-box-create>.error{grid-column:1}
+ .recipe-box-actions{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .recipe-box-actions button{min-width:0;padding:10px 5px;font-size:.83rem}
+ .recipe-box-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ #dialog-body .recipe-box-row{padding:14px}
+}
+@media(max-width:370px){
+ .recipe-box-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .recipe-box-actions button:first-child{grid-column:1/-1}
+}
