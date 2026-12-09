@@ -537,9 +537,11 @@ async function madeIt(r){
   }catch(error){
    // Uploaded objects that are not referenced by a saved post may safely be removed.
    const saved=await db.from("fk_cooking_posts").select("photo_path").eq("recipe_id",r.id).in("photo_path",uploaded.length?uploaded:["__none__"]);
-   const used=new Set((saved.data||[]).map(row=>row.photo_path));
-   const unused=uploaded.filter(path=>!used.has(path));
-   if(unused.length)await db.storage.from("family-kitchen-uploads").remove(unused);
+   if(!saved.error){
+     const used=new Set((saved.data||[]).map(row=>row.photo_path));
+     const unused=uploaded.filter(path=>!used.has(path));
+     if(unused.length)await db.storage.from("family-kitchen-uploads").remove(unused);
+   }
    status.textContent=error.message;button.disabled=false;
   }
  };
@@ -1020,8 +1022,10 @@ function submissionForm(mode) {
   $("#submission").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#publish");
+    if (b.disabled) return;
     b.disabled = true;
-    let attachment_path = null;
+    b.textContent="Sharing…";
+    let attachment_path = null, persisted=false;
     try {
       const data = Object.fromEntries(new FormData(e.target));
       data.author = contributorName();
@@ -1058,20 +1062,22 @@ function submissionForm(mode) {
         .select()
         .single();
       if (error) throw error;
+      persisted=true;
       recipes.unshift(result);
       nutrition.calculate(result).catch(error=>console.warn("Nutrition calculation unavailable:",error.message));
-      await family.load();
+      await Promise.allSettled([family.load()]);
       render();
       closeAll();
       toast("Your recipe has been added!");
 
     } catch (err) {
-      if (attachment_path)
+      if (attachment_path && !persisted)
         await db.storage
           .from("family-kitchen-uploads")
           .remove([attachment_path]);
       $("#submit-message").textContent = err.message;
       b.disabled = false;
+      b.textContent="Share recipe";
     }
   };
 }
@@ -1110,6 +1116,10 @@ db.auth.onAuthStateChange((event) => {
 load()
   .then(acceptInvite)
   .catch((e) => {
+    $("#grid").setAttribute("aria-busy","false");
+    $("#featured").setAttribute("aria-busy","false");
+    $("#grid").innerHTML='<p class="notice" role="alert">Could not load recipes. Please refresh to try again.</p>';
+    $("#featured").replaceChildren();
     $("#count").textContent =
       "The recipe box could not load. Please refresh to try again.";
     toast(e.message);
