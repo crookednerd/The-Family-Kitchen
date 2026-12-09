@@ -476,7 +476,7 @@ async function editRecipe(r){
    const {data,error}=await db.from("fk_recipes").update(values).eq("id",r.id).select().single();
    if(error)throw error;
    recipes=recipes.map(x=>x.id===r.id?data:x);
-   await family.load();render();closeAll();openRecipe(data);toast("Recipe updated");
+   await Promise.allSettled([family.load()]);render();closeAll();openRecipe(data);toast("Recipe updated");
    if(r.ingredients!==data.ingredients||r.servings!==data.servings)nutrition.calculate(data).then(()=>toast("Nutrition calculation updated")).catch(e=>console.warn("Nutrition update unavailable:",e.message));
   }catch(err){toast(err.message);button.disabled=false;}
  };
@@ -532,7 +532,7 @@ async function madeIt(r){
     const rating=await db.from("fk_ratings").upsert({user_id:session.user.id,recipe_id:r.id,stars});
     if(rating.error)toast("Made It! saved, but your rating could not be saved: "+rating.error.message);
    }
-   await Promise.all([loadRecipePhotos(),loadRatings(),loadMadeCounts(),family.load()]);
+   await Promise.allSettled([loadRecipePhotos(),loadRatings(),loadMadeCounts(),family.load()]);
    render();closeAll();steamRecipeCard(r.id);toast("Made It! Your family recipe box has been updated.");
   }catch(error){
    // Uploaded objects that are not referenced by a saved post may safely be removed.
@@ -872,7 +872,7 @@ $("#add").onclick = () => {
   submissionForm("manual");
 };
 function contributorName(){return family.displayName(family.myId(),member?.display_name||session?.user?.email?.split("@")[0]||"");}
-function submissionForm(mode) {
+function submissionForm(mode,{replace=false}={}) {
   current = null;
   show(
     `<h2 id="dialog-title">Add to the recipe box</h2><p>A new favourite, an old family classic—there's room for both.</p><div class="tabs" role="group" aria-label="Submission type">${[
@@ -895,7 +895,7 @@ function submissionForm(mode) {
       .join(
         "",
       )}</select></label><label>Recipe contributor<input readonly value="${esc(contributorName())}"></label></div><label>Ingredients<small>One ingredient per line, including its quantity and unit.</small><textarea name="ingredients" maxlength="40000">${esc(submission.ingredients || "")}</textarea></label><label>Instructions<small>One step per line.</small><textarea name="steps" maxlength="60000">${esc(submission.steps || "")}</textarea></label><div class="row"><label>Servings<input name="servings" value="${esc(submission.servings || "")}" maxlength="100"></label><label>Prep time<input name="prep_time" value="${esc(submission.prep_time || "")}" maxlength="100"></label></div><label>Cook time<input name="cook_time" value="${esc(submission.cook_time || "")}" maxlength="100"></label><label>Family notes<textarea name="notes" maxlength="10000">${esc(submission.notes || "")}</textarea></label><label>Original recipe URL<input name="link" type="url" value="${esc(submission.link || "")}"></label><input type="hidden" name="image" value="${esc(submission.image || "")}">${submission.image?`<div class="imported-photo-preview"><img src="${esc(submission.image)}" alt="Photo provided by the original recipe website" referrerpolicy="no-referrer" loading="lazy"><div><strong>Recipe image found</strong><small>From the original website. Your family photos remain separate.</small><button id="remove-import-photo" type="button" class="secondary">Remove imported image</button></div></div>`:""}<p id="submit-message" role="alert" class="error"></p><button id="publish" class="primary">Share recipe</button><p class="muted">Your recipe will appear immediately. Please check the details before sharing.</p></form>`,
-  );
+  ,{replace});
   $$("[data-mode]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -903,7 +903,7 @@ function submissionForm(mode) {
           ...submission,
           ...Object.fromEntries(new FormData($("#submission"))),
         };
-        submissionForm(b.dataset.mode);
+        submissionForm(b.dataset.mode,{replace:true});
       }),
   );
   $("#import-form")?.addEventListener("submit", async (e) => {
@@ -929,7 +929,7 @@ function submissionForm(mode) {
         ...Object.fromEntries(new FormData($("#submission"))),
         ...data,
       };
-      submissionForm("url");
+      submissionForm("url",{replace:true});
       toast("Details imported. Review them before sharing.");
     } catch (err) {
       toast(err.message);
