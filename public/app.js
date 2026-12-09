@@ -63,7 +63,7 @@ function show(html,{recipe=false,root=false}={}) {
   panelRecipe=recipe;panelExpanded=false;
   dialog.classList.toggle("recipe-side-panel",recipe);
   dialog.classList.remove("panel-expanded");
-  if(!dialog.open){if(recipe)dialog.show();else dialog.showModal();}
+  if(!dialog.open){if(recipe && !window.matchMedia("(max-width: 700px)").matches)dialog.show();else dialog.showModal();}
   dialog.scrollTop=0;
   const title=body.querySelector("#dialog-title");
   if(title)title.tabIndex=-1;
@@ -84,7 +84,7 @@ function close(){
   panelRecipe=previous.recipe;panelExpanded=previous.expanded;
   dialog.classList.toggle("recipe-side-panel",panelRecipe);
   dialog.classList.toggle("panel-expanded",panelExpanded);
-  if(panelRecipe&&!panelExpanded)dialog.show();else dialog.showModal();
+  if(panelRecipe&&!panelExpanded&&!window.matchMedia("(max-width: 700px)").matches)dialog.show();else dialog.showModal();
   dialog.scrollTop=previous.scroll;
 }
 document.addEventListener("keydown",event=>{
