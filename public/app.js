@@ -426,12 +426,12 @@ async function star(id) {
   );
 }
 
-async function familyCollections(r=null){
+async function familyCollections(r=null,{replace=false}={}){
 const {data,error}=await db.from("fk_family_collections").select("id,name,fk_family_collection_recipes(recipe_id)").order("name");if(error)return toast(error.message);
-show('<h2 id="dialog-title">Family collections</h2><form id="family-create" class="form"><label>New collection<input name="name" maxlength="80" required></label><button class="primary">Create</button></form>'+data.map(c=>'<details><summary>'+esc(c.name)+' ('+c.fk_family_collection_recipes.length+')</summary>'+c.fk_family_collection_recipes.map(x=>{const recipe=recipes.find(y=>y.id===x.recipe_id);return recipe?'<p><button class="text-btn" data-family-open="'+esc(recipe.id)+'">'+esc(recipe.title)+'</button></p>':''}).join("")+(r?'<button class="secondary" data-family-add="'+esc(c.id)+'">Add this recipe</button>':'')+'</details>').join(""));
-$("#family-create").onsubmit=async e=>{e.preventDefault();const {error}=await db.from("fk_family_collections").insert({name:new FormData(e.target).get("name").trim()});if(error)return toast(error.message);familyCollections(r);};
+show('<h2 id="dialog-title">Family collections</h2><form id="family-create" class="form"><label>New collection<input name="name" maxlength="80" required></label><button class="primary">Create</button></form>'+data.map(c=>'<details><summary>'+esc(c.name)+' ('+c.fk_family_collection_recipes.length+')</summary>'+c.fk_family_collection_recipes.map(x=>{const recipe=recipes.find(y=>y.id===x.recipe_id);return recipe?'<p><button class="text-btn" data-family-open="'+esc(recipe.id)+'">'+esc(recipe.title)+'</button></p>':''}).join("")+(r?'<button class="secondary" data-family-add="'+esc(c.id)+'">Add this recipe</button>':'')+'</details>').join(""),{replace});
+$("#family-create").onsubmit=async e=>{e.preventDefault();const {error}=await db.from("fk_family_collections").insert({name:new FormData(e.target).get("name").trim()});if(error)return toast(error.message);familyCollections(r,{replace:true});toast("Family collection created.");};
 $$("[data-family-open]").forEach(b=>b.onclick=()=>openRecipe(recipes.find(x=>x.id===b.dataset.familyOpen)));
-$$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r);});
+$$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r,{replace:true});});
 }
 
 const editableFields=["title","description","category","ingredients","steps","link","notes","servings","prep_time","cook_time"];
@@ -778,14 +778,14 @@ function renameList(oldName) {
     const {error}=await db.rpc("fk_rename_list",{p_old_name:oldName,p_new_name:name});if(error)throw error;
     if(collection==="list:"+oldName)collection="list:"+name;
    }
-   await loadUser();render();manageLists({replace:true});toast("Recipe box renamed.");
+   await loadUser();render();close();manageLists({replace:true});toast("Recipe box renamed.");
   }catch(error){$("#rename-list-error").textContent=error.message;b.disabled=false;b.textContent="Save name";}
  };
 }
 function manageListDetail(name,{replace=false}={}) {
  const chosen=saved.filter(x=>x.list_name===name).map(x=>recipes.find(r=>r.id===x.recipe_id)).filter(Boolean);
  show(`<div class="recipe-box"><button id="box-back" class="text-btn" type="button">← My Recipe Box</button><h2 id="dialog-title">${esc(name)}</h2><p class="muted">${chosen.length} ${chosen.length===1?"recipe":"recipes"} in this collection.</p>${chosen.length?'<div class="recipe-grid recipe-box-grid">'+chosen.map(card).join("")+'</div>':'<p class="notice">Nothing saved here yet. Open a recipe and choose Save to My Recipe Box.</p>'}${chosen.map(r=>`<div class="recipe-box-removal"><span>${esc(r.title)}</span><button class="text-btn" type="button" data-unbox-recipe="${esc(r.id)}">Remove from box</button></div>`).join("")}</div>`,{replace});
- $("#box-back").onclick=()=>manageLists({replace:true});
+ $("#box-back").onclick=close;
  bindCards($("#dialog-body"));
  $$("[data-unbox-recipe]").forEach(b=>b.onclick=async()=>{
   const r=recipes.find(r=>r.id===b.dataset.unboxRecipe);
