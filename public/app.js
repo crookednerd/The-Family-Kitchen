@@ -729,66 +729,82 @@ function account({root=true}={}) {
 $("#account").onclick = () => account({root:true});
 $("#family-nav").onclick = () => {closeAll();family.openFamily();};
 $("#family-all")?.addEventListener("click",family.openFamily);
-function manageLists() {
-  if (!needMember()) return;
-  current = null;
-  show(
-    `<h2 id="dialog-title">Your personal lists</h2><p>Only you can see these lists.</p><form id="new-list" class="form"><label>New list name<input name="name" maxlength="60" required placeholder="Weeknight dinners"></label><button class="primary">Create list</button></form><div>${lists.map((l) => `<div class="list-row"><span>${esc(l.name)}</span><button class="text-btn" data-delete-list="${esc(l.name)}">Delete</button></div>`).join("")}</div>`,
-  );
-  $("#new-list").onsubmit = async (e) => {
-    e.preventDefault();
-    const name = e.target.elements.name.value.trim();
-    if (!name || name === "Starred") return toast("Choose another list name");
-    const { error } = await db.from("fk_lists").insert({ name });
-    if (error) return toast(error.message);
-    await loadUser();
-    manageLists();
-  };
-  $$("[data-delete-list]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const name = b.dataset.deleteList;
-        const { error } = await db
-          .from("fk_saved")
-          .delete()
-          .eq("list_name", name);
-        if (error) return toast(error.message);
-        const d = await db.from("fk_lists").delete().eq("name", name);
-        if (d.error) return toast(d.error.message);
-        if (collection === "list:" + name) collection = "all";
-        await loadUser();
-        render();
-        manageLists();
-      }),
-  );
+
+function validBoxName(value, original="") {
+ const name=String(value||"").trim().replace(/\s+/g," ");
+ if(!name||name.length>60)throw Error("Use a name between 1 and 60 characters.");
+ if(name.toLowerCase()==="starred")throw Error("Starred is reserved for favourites.");
+ if(lists.some(l=>l.name.toLowerCase()===name.toLowerCase()&&l.name!==original))throw Error("A recipe box already has that name.");
+ return name;
 }
-$("#lists").onclick = manageLists;
-function saveToList(r) {
-  if (!needMember()) return;
-  show(
-    `<h2 id="dialog-title">Save ${esc(r.title)}</h2><p>Choose any of your personal lists.</p>${lists.length ? lists.map((l) => `<div class="list-row"><span>${esc(l.name)}</span><button class="secondary" data-list="${esc(l.name)}">${saved.some((x) => x.recipe_id === r.id && x.list_name === l.name) ? "Remove" : "Save"}</button></div>`).join("") : "<p>No lists yet. Create one to start your own collection.</p>"}<p><button id="create-list" class="secondary">Manage lists</button></p>`,
-  );
-  $("#create-list").onclick = manageLists;
-  $$("[data-list]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const name = b.dataset.list,
-          has = saved.some((x) => x.recipe_id === r.id && x.list_name === name);
-        const { error } = has
-          ? await db
-              .from("fk_saved")
-              .delete()
-              .eq("recipe_id", r.id)
-              .eq("list_name", name)
-          : await db
-              .from("fk_saved")
-              .insert({ recipe_id: r.id, list_name: name });
-        if (error) return toast(error.message);
-        await loadUser();
-        render();
-        saveToList(r);
-      }),
-  );
+function manageLists({replace=false}={}) {
+ if(!needMember())return;
+ current=null;
+ const rows=lists.map(l=>{
+  const count=saved.filter(x=>x.list_name===l.name).length;
+  return `<article class="recipe-box-row"><div class="recipe-box-info"><strong>${esc(l.name)}</strong><small>${count} ${count===1?"recipe":"recipes"}</small></div><div class="recipe-box-actions"><button class="secondary" type="button" data-view-list="${esc(l.name)}">View recipes</button><button class="secondary" type="button" data-rename-list="${esc(l.name)}">Rename</button><button class="text-btn" type="button" data-delete-list="${esc(l.name)}">Delete</button></div></article>`;
+ }).join("");
+ show(`<div class="recipe-box"><p class="eyebrow">JUST FOR YOU</p><h2 id="dialog-title">My Recipe Box</h2><p class="muted">Your private collections, saved across devices. Family collections are separate.</p><form id="new-list" class="form recipe-box-create"><label>New recipe box name<input name="name" maxlength="60" required placeholder="Weeknight dinners"></label><button class="primary" type="submit">Create recipe box</button><p class="error" id="list-create-error" role="alert"></p></form><div class="recipe-box-list">${rows||'<p class="notice">No collections yet. Create your first recipe box to get started.</p>'}</div></div>`,{replace});
+ $("#new-list").onsubmit=async e=>{
+  e.preventDefault();const b=e.target.querySelector('[type="submit"]');if(b.disabled)return;b.disabled=true;b.textContent="Creating…";
+  try{
+   const name=validBoxName(e.target.elements.name.value);
+   const {error}=await db.from("fk_lists").insert({name});if(error)throw error;
+   await loadUser();render();manageLists({replace:true});toast("Recipe box created.");
+  }catch(error){$("#list-create-error").textContent=error.message;b.disabled=false;b.textContent="Create recipe box";}
+ };
+ $$("[data-view-list]").forEach(b=>b.onclick=()=>manageListDetail(b.dataset.viewList));
+ $$("[data-rename-list]").forEach(b=>b.onclick=()=>renameList(b.dataset.renameList));
+ $$("[data-delete-list]").forEach(b=>b.onclick=async()=>{
+  const name=b.dataset.deleteList,count=saved.filter(x=>x.list_name===name).length;
+  if(!confirm(`Delete "${name}" and remove ${count} saved ${count===1?"recipe":"recipes"} from this box? The original recipes stay in the cookbook.`))return;
+  b.disabled=true;
+  const {error}=await db.rpc("fk_delete_list",{p_name:name});
+  if(error){toast(error.message);b.disabled=false;return;}
+  if(collection==="list:"+name)collection="all";
+  await loadUser();render();manageLists({replace:true});toast("Recipe box deleted; the original recipes remain.");
+ });
+}
+function renameList(oldName) {
+ show(`<div class="recipe-box"><h2 id="dialog-title">Rename recipe box</h2><p class="muted">All saved recipes will stay in this box.</p><form id="rename-list-form" class="form"><label>Recipe box name<input name="name" maxlength="60" required value="${esc(oldName)}"></label><div class="actions"><button class="primary" type="submit">Save name</button><button class="secondary" type="button" id="rename-cancel">Cancel</button></div><p class="error" role="alert" id="rename-list-error"></p></form></div>`);
+ $("#rename-cancel").onclick=close;
+ $("#rename-list-form").onsubmit=async e=>{
+  e.preventDefault();const b=e.target.querySelector('[type="submit"]');if(b.disabled)return;b.disabled=true;b.textContent="Saving…";
+  try{
+   const name=validBoxName(e.target.elements.name.value,oldName);
+   if(name!==oldName){
+    const {error}=await db.rpc("fk_rename_list",{p_old_name:oldName,p_new_name:name});if(error)throw error;
+    if(collection==="list:"+oldName)collection="list:"+name;
+   }
+   await loadUser();render();manageLists({replace:true});toast("Recipe box renamed.");
+  }catch(error){$("#rename-list-error").textContent=error.message;b.disabled=false;b.textContent="Save name";}
+ };
+}
+function manageListDetail(name,{replace=false}={}) {
+ const chosen=saved.filter(x=>x.list_name===name).map(x=>recipes.find(r=>r.id===x.recipe_id)).filter(Boolean);
+ show(`<div class="recipe-box"><button id="box-back" class="text-btn" type="button">← My Recipe Box</button><h2 id="dialog-title">${esc(name)}</h2><p class="muted">${chosen.length} ${chosen.length===1?"recipe":"recipes"} in this collection.</p>${chosen.length?'<div class="recipe-grid recipe-box-grid">'+chosen.map(card).join("")+'</div>':'<p class="notice">Nothing saved here yet. Open a recipe and choose Save to My Recipe Box.</p>'}${chosen.map(r=>`<div class="recipe-box-removal"><span>${esc(r.title)}</span><button class="text-btn" type="button" data-unbox-recipe="${esc(r.id)}">Remove from box</button></div>`).join("")}</div>`,{replace});
+ $("#box-back").onclick=()=>manageLists({replace:true});
+ bindCards($("#dialog-body"));
+ $$("[data-unbox-recipe]").forEach(b=>b.onclick=async()=>{
+  const r=recipes.find(r=>r.id===b.dataset.unboxRecipe);
+  if(!r||!confirm(`Remove "${r.title}" from "${name}"? It will stay in the shared cookbook.`))return;
+  b.disabled=true;
+  const {error}=await db.from("fk_saved").delete().eq("recipe_id",r.id).eq("list_name",name);
+  if(error){toast(error.message);b.disabled=false;return;}
+  await loadUser();render();manageListDetail(name,{replace:true});toast("Removed from My Recipe Box.");
+ });
+}
+$("#lists").onclick=()=>manageLists();
+function saveToList(r,{replace=false}={}) {
+ if(!needMember())return;
+ show(`<h2 id="dialog-title">Save ${esc(r.title)}</h2><p>Choose a collection in My Recipe Box.</p>${lists.length?lists.map(l=>`<div class="list-row"><span>${esc(l.name)}</span><button class="secondary" type="button" data-list="${esc(l.name)}">${saved.some(x=>x.recipe_id===r.id&&x.list_name===l.name)?"Remove":"Save"}</button></div>`).join(""):'<p>No collections yet. Create one to organize your favourites.</p>'}<p><button id="create-list" class="secondary" type="button">Manage My Recipe Box</button></p>`,{replace});
+ $("#create-list").onclick=()=>manageLists();
+ $$("[data-list]").forEach(b=>b.onclick=async()=>{
+  if(b.disabled)return;const name=b.dataset.list,has=saved.some(x=>x.recipe_id===r.id&&x.list_name===name);b.disabled=true;
+  const {error}=has?await db.from("fk_saved").delete().eq("recipe_id",r.id).eq("list_name",name):await db.from("fk_saved").insert({recipe_id:r.id,list_name:name});
+  if(error){toast(error.message);b.disabled=false;return;}
+  await loadUser();render();saveToList(r,{replace:true});toast(has?"Removed from My Recipe Box.":"Saved to My Recipe Box.");
+ });
 }
 async function manageMembers() {
  if(!family.isManager())return toast("Family editor access required.");
