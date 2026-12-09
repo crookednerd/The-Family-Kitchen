@@ -174,18 +174,19 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
         }
         const {error}=await db.from("fk_profiles").update(changes).eq("id",id).select().single();
         if(error)throw error;
-        await load();openProfile(id,{replace:true});toast("Profile saved for the family.");
+        await load();onBack?.();openProfile(id,{replace:true});toast("Profile saved for the family.");
       }catch(error){$("#profile-error").textContent=error.message;submit.disabled=false;}
     };
   }
   function takeQuiz(){
     if(!myId)return toast("Sign in to take your own quiz.");
-    let index=0,answers=Array(8).fill(null);
+    let index=0,answers=Array(8).fill(null),quizStarted=false;
     const prior=results.find(r=>r.profile_id===myId);
     if(Array.isArray(prior?.answers)&&prior.answers.length===8)answers=[...prior.answers];
     function draw(){
       const [title,options]=questions[index];
-      show(`<div class="foodie-quiz"><p class="eyebrow">THE FOODIE FILES</p><h2 id="dialog-title">What's your foodie type?</h2><p class="muted">Question ${index+1} of 8 · just for fun</p><div class="quiz-progress" role="progressbar" aria-valuenow="${index+1}" aria-valuemin="1" aria-valuemax="8" aria-label="Quiz progress"><span style="width:${Math.round((index+1)/8*100)}%"></span></div><fieldset class="quiz-options"><legend>${esc(title)}</legend>${options.map((a,i)=>`<label class="quiz-option"><input type="radio" name="foodie-answer" value="${i}" ${answers[index]===i?"checked":""}><span>${esc(a)}</span></label>`).join("")}</fieldset><div class="quiz-actions"><button id="quiz-back" class="secondary" ${index===0?"disabled":""}>Back</button><button id="quiz-next" class="primary" ${answers[index]===null?"disabled":""}>${index===7?"See my foodie type ✨":"Next →"}</button></div><p class="muted quiz-footnote">A playful family quiz inspired by food-choice research — not a psychological or dietary assessment.</p></div>`);
+      show(`<div class="foodie-quiz"><p class="eyebrow">THE FOODIE FILES</p><h2 id="dialog-title">What's your foodie type?</h2><p class="muted">Question ${index+1} of 8 · just for fun</p><div class="quiz-progress" role="progressbar" aria-valuenow="${index+1}" aria-valuemin="1" aria-valuemax="8" aria-label="Quiz progress"><span style="width:${Math.round((index+1)/8*100)}%"></span></div><fieldset class="quiz-options"><legend>${esc(title)}</legend>${options.map((a,i)=>`<label class="quiz-option"><input type="radio" name="foodie-answer" value="${i}" ${answers[index]===i?"checked":""}><span>${esc(a)}</span></label>`).join("")}</fieldset><div class="quiz-actions"><button id="quiz-back" class="secondary" ${index===0?"disabled":""}>Back</button><button id="quiz-next" class="primary" ${answers[index]===null?"disabled":""}>${index===7?"See my foodie type ✨":"Next →"}</button></div><p class="muted quiz-footnote">A playful family quiz inspired by food-choice research — not a psychological or dietary assessment.</p></div>`,{replace:quizStarted});
+      quizStarted=true;
       $$("input[name=foodie-answer]").forEach(input=>input.onchange=()=>{answers[index]=Number(input.value);$("#quiz-next").disabled=false;});
       $("#quiz-back").onclick=()=>{if(index>0){index--;draw();}};
       $("#quiz-next").onclick=async()=>{
@@ -194,7 +195,7 @@ export function createFamily({db,show,toast,esc,getMember,getSession,getRecipes,
         const b=$("#quiz-next");b.disabled=true;b.textContent="Saving…";
         const {data,error}=await db.rpc("fk_save_foodie_result",{p_answers:answers});
         if(error){toast(error.message);b.disabled=false;b.textContent="See my foodie type ✨";return;}
-        await load();openProfile(myId);toast("Your foodie personality is ready!");
+        await load();onBack?.();openProfile(myId,{replace:true});toast("Your foodie personality is ready!");
       };
     }
     draw();
