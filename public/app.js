@@ -703,29 +703,20 @@ function account({root=true}={}) {
     const button=e.target.querySelector('[type="submit"]');if(button.disabled)return;
     button.disabled=true;button.textContent="Signing in…";
     const f = new FormData(e.target);
-    const { error } = await db.auth.signInWithPassword({
-      email: f.get("email"),
-      password: f.get("password"),
-    });
-    if (error) {
-      $("#auth-message").textContent = error.message;
-      button.disabled=false;button.textContent="Sign in";
-      return;
-    }
-    await loadUser();
-    render();
-    closeAll();
-    toast("Welcome back to the kitchen!");
+    try{
+      const {error}=await db.auth.signInWithPassword({email:f.get("email"),password:f.get("password")});
+      if(error)throw error;
+      await loadUser();render();closeAll();toast("Welcome back to the kitchen!");
+    }catch(error){$("#auth-message").textContent=error.message||"Could not sign in.";button.disabled=false;button.textContent="Sign in";}
   };
   $("#reset").onclick = async () => {
-    const email = $("#auth").email;
-    if (!email.reportValidity()) return;
-    const { error } = await db.auth.resetPasswordForEmail(email.value, {
-      redirectTo: location.origin + location.pathname,
-    });
-    $("#auth-message").textContent = error
-      ? error.message
-      : "Check your email for a password reset link.";
+    const form=$("#auth"),email=form.elements.namedItem("email"),button=$("#reset");
+    if(!email.reportValidity()||button.disabled)return;
+    button.disabled=true;button.textContent="Sending…";
+    try{
+      const {error}=await db.auth.resetPasswordForEmail(email.value,{redirectTo:location.origin+location.pathname});
+      $("#auth-message").textContent=error?error.message:"Check your email for a password reset link.";
+    }catch(error){$("#auth-message").textContent=error.message||"Could not send reset email.";}finally{button.disabled=false;button.textContent="Forgot password?";}
   };
 }
 $("#account").onclick = () => account({root:true});
@@ -1103,13 +1094,11 @@ db.auth.onAuthStateChange((event) => {
         '<h2 id="dialog-title">Choose a new password</h2><form id="password-form" class="form"><label>New password<input name="password" type="password" minlength="8" required autocomplete="new-password"></label><button class="primary">Save password</button></form>',
       );
       $("#password-form").onsubmit = async (e) => {
-        e.preventDefault();
-        const { error } = await db.auth.updateUser({
-          password: e.target.password.value,
-        });
-        if (error) return toast(error.message);
-        closeAll();
-        toast("Password updated");
+        e.preventDefault();const form=e.target,button=form.querySelector('[type="submit"]');if(button.disabled)return;
+        button.disabled=true;button.textContent="Saving…";
+        try{const {error}=await db.auth.updateUser({password:form.elements.namedItem("password").value});
+          if(error)throw error;closeAll();toast("Password updated");
+        }catch(error){toast(error.message||"Could not update password");button.disabled=false;button.textContent="Save password";}
       };
     }, 0);
 });
@@ -1143,12 +1132,10 @@ async function acceptInvite() {
     '<h2 id="dialog-title">Welcome to Family Kitchen</h2><p>Choose your password to finish setting up your account.</p><form id="set-password" class="form"><label>Password<input type="password" name="password" required minlength="8" autocomplete="new-password"></label><button class="primary">Save password</button></form>',
   );
   $("#set-password").onsubmit = async (e) => {
-    e.preventDefault();
-    const { error } = await db.auth.updateUser({
-      password: e.target.password.value,
-    });
-    if (error) return toast(error.message);
-    closeAll();
-    toast("Your kitchen is ready!");
+    e.preventDefault();const form=e.target,button=form.querySelector('[type="submit"]');if(button.disabled)return;
+    button.disabled=true;button.textContent="Saving…";
+    try{const {error}=await db.auth.updateUser({password:form.elements.namedItem("password").value});
+      if(error)throw error;closeAll();toast("Your kitchen is ready!");
+    }catch(error){toast(error.message||"Could not set password");button.disabled=false;button.textContent="Save password";}
   };
 }
