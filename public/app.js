@@ -429,7 +429,7 @@ async function star(id) {
 async function familyCollections(r=null,{replace=false}={}){
 const {data,error}=await db.from("fk_family_collections").select("id,name,fk_family_collection_recipes(recipe_id)").order("name");if(error)return toast(error.message);
 show('<h2 id="dialog-title">Family collections</h2><form id="family-create" class="form"><label>New collection<input name="name" maxlength="80" required></label><button class="primary">Create</button></form>'+data.map(c=>'<details><summary>'+esc(c.name)+' ('+c.fk_family_collection_recipes.length+')</summary>'+c.fk_family_collection_recipes.map(x=>{const recipe=recipes.find(y=>y.id===x.recipe_id);return recipe?'<p><button class="text-btn" data-family-open="'+esc(recipe.id)+'">'+esc(recipe.title)+'</button></p>':''}).join("")+(r?'<button class="secondary" data-family-add="'+esc(c.id)+'">Add this recipe</button>':'')+'</details>').join(""),{replace});
-$("#family-create").onsubmit=async e=>{e.preventDefault();const {error}=await db.from("fk_family_collections").insert({name:new FormData(e.target).get("name").trim()});if(error)return toast(error.message);familyCollections(r,{replace:true});toast("Family collection created.");};
+$("#family-create").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button[type="submit"],button:not([type])');if(b.disabled)return;b.disabled=true;b.textContent="Creating…";const name=String(new FormData(e.target).get("name")||"").trim();try{if(!name)throw Error("Enter a collection name.");const {error}=await db.from("fk_family_collections").insert({name});if(error)throw error;await familyCollections(r,{replace:true});toast("Family collection created.");}catch(error){toast(error.message);b.disabled=false;b.textContent="Create";}};
 $$("[data-family-open]").forEach(b=>b.onclick=()=>openRecipe(recipes.find(x=>x.id===b.dataset.familyOpen)));
 $$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r,{replace:true});});
 }
@@ -838,12 +838,12 @@ async function manageMembers() {
   return data;
  }
  $("#member-form").onsubmit=async e=>{
-  e.preventDefault();const b=e.target.querySelector('button[type="submit"]');b.disabled=true;
+  e.preventDefault();const b=e.target.querySelector('button[type="submit"]');if(b.disabled)return;b.disabled=true;b.textContent="Generating…";
   try{
    const email=e.target.elements.namedItem("email").value.trim().toLowerCase();
    const name=e.target.elements.namedItem("display_name").value.trim();
    await invite(email,name);toast("Invitation generated");await family.load();
-  }catch(error){toast(error.message);}finally{b.disabled=false;}
+  }catch(error){toast(error.message);}finally{b.disabled=false;b.textContent="Add member & generate link";}
  };
  document.querySelectorAll("[data-member-role]").forEach(el=>el.onchange=async()=>{
   const email=el.dataset.memberRole,previous=el.value==="editor"?"member":"editor";
