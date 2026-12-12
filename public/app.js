@@ -818,15 +818,23 @@ async function manageMembers() {
  };
  show('<h2 id="dialog-title">Manage family</h2><p class="muted">Editors can invite members, change access and manage family profiles. Owner access is protected.</p><form id="member-form" class="form member-invite"><label>Member email<input name="email" type="email" required autocomplete="off"></label><label>Name (optional)<input name="display_name" maxlength="120" placeholder="They can fill this out later"></label><button type="submit" class="primary">Add member & generate link</button></form><div id="invite-result" role="status" aria-live="polite"></div><div class="member-list">'+named.map(memberRow).join("")+'</div><details class="pending-members"><summary>Profiles awaiting setup ('+pending.length+')</summary><p class="muted">These members will appear in the family directory after adding their first name.</p><div class="member-list">'+pending.map(memberRow).join("")+'</div></details>');
  const result=$("#invite-result");
- function displayLink(link,message){
-  result.innerHTML=link?'<p class="notice">'+esc(message||"Share this one-use private link promptly; it will expire. Do not post it publicly.")+'</p><label>Private magic link<input id="invite-link" readonly value="'+esc(link)+'"></label><div class="actions"><button id="copy-invite" class="secondary">Copy link</button><button id="send-invite" class="secondary">Send by email</button></div>':'<p class="notice">'+esc(message||"Member updated")+'</p>';
-  $("#copy-invite")?.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(link);toast("Invitation link copied");}catch{toast("Select the link above to copy it.");}});
-  $("#send-invite")?.addEventListener("click",()=>{location.href="mailto:?subject="+encodeURIComponent("You're invited to The Family Kitchen")+"&body="+encodeURIComponent("Here is your private Family Kitchen sign-in link:\n"+link+"\n\nPlease keep this link private.");});
+ function displayLink(link,message,email=""){
+  const scope=result.querySelector(".invite-result-card");
+  if(scope)scope.remove();
+  if(!link){result.textContent=message||"Member updated.";return;}
+  const emailLabel=email?'<p class="muted">For: '+esc(email)+'</p>':"";
+  result.innerHTML='<div class="invite-result-card"><p class="notice">'+esc(message||"Share this private, one-use link promptly. Never post it publicly.")+'</p>'+emailLabel+'<label>Private sign-in link<input id="invite-link" type="text" readonly autocomplete="off" value="'+esc(link)+'"></label><div class="actions"><button type="button" id="copy-invite" class="secondary">Copy link</button><button type="button" id="send-invite" class="secondary">Send by email</button></div><p id="invite-copy-status" role="status" aria-live="polite"></p></div>';
+  const copy=$("#copy-invite"),status=$("#invite-copy-status");
+  copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(link);status.textContent="Link copied to clipboard.";copy.textContent="Copied!";}
+   catch{const input=$("#invite-link");input.focus();input.select();status.textContent="Copy the selected link using your device's Copy command.";}
+  };
+  $("#send-invite").onclick=()=>{location.href="mailto:"+encodeURIComponent(email)+"?subject="+encodeURIComponent("Your Family Kitchen sign-in link")+"&body="+encodeURIComponent("Here is your private Family Kitchen sign-in link:\\n"+link+"\\n\\nPlease keep this link private.");};
  }
  async function invite(email,name=""){
   const {data,error}=await db.functions.invoke("fk-invite",{body:{email,display_name:name}});
   if(error||data?.error)throw Error(data?.error||error.message);
-  displayLink(data?.link,data?.message);
+  displayLink(data?.link,data?.message,email);
   return data;
  }
  $("#member-form").onsubmit=async e=>{
