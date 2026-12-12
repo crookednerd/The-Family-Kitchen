@@ -46,3 +46,23 @@ test("mobile recipe dialog uses an edge-to-edge modal with a compact sticky head
  assert.match(css,/inset: 0 !important/);
  assert.match(css,/dialog\.recipe-side-panel \.panel-expand\s*\{\s*display: none !important/);
 });
+
+test("email/password flows use real form inputs and never trap the submit button",()=>{
+ assert.match(app,/form\.elements\.namedItem\("email"\)/);
+ assert.match(app,/button\.textContent="Signing in…"/);
+ assert.match(app,/button\.disabled=false;button\.textContent="Sign in"/);
+ assert.match(app,/button\.textContent="Sending…"/);
+ assert.match(app,/button\.disabled=false;button\.textContent="Forgot password\?"/);
+ assert.match(app,/button\.textContent="Save password"/);
+});
+test("private member invitation can be copied and sent to the intended email",()=>{
+ assert.match(app,/function displayLink\(link,message,email=""/);
+ assert.match(app,/navigator\.clipboard\.writeText\(link\)/);
+ assert.match(app,/location\.href="mailto:"\+encodeURIComponent\(email\)/);
+ assert.match(app,/Link copied to clipboard/);
+});
+test("personal lists are scoped through RLS-backed RPCs",()=>{
+ assert.match(app,/db\.rpc\("fk_delete_list",\{p_name:name\}\)/);
+ assert.match(app,/db\.rpc\("fk_rename_list",\{p_old_name:oldName,p_new_name:name\}\)/);
+ assert.match(app,/data-unbox-recipe/);
+});

@@ -429,7 +429,7 @@ async function star(id) {
 async function familyCollections(r=null,{replace=false}={}){
 const {data,error}=await db.from("fk_family_collections").select("id,name,fk_family_collection_recipes(recipe_id)").order("name");if(error)return toast(error.message);
 show('<h2 id="dialog-title">Family collections</h2><form id="family-create" class="form"><label>New collection<input name="name" maxlength="80" required></label><button class="primary">Create</button></form>'+data.map(c=>'<details><summary>'+esc(c.name)+' ('+c.fk_family_collection_recipes.length+')</summary>'+c.fk_family_collection_recipes.map(x=>{const recipe=recipes.find(y=>y.id===x.recipe_id);return recipe?'<p><button class="text-btn" data-family-open="'+esc(recipe.id)+'">'+esc(recipe.title)+'</button></p>':''}).join("")+(r?'<button class="secondary" data-family-add="'+esc(c.id)+'">Add this recipe</button>':'')+'</details>').join(""),{replace});
-$("#family-create").onsubmit=async e=>{e.preventDefault();const {error}=await db.from("fk_family_collections").insert({name:new FormData(e.target).get("name").trim()});if(error)return toast(error.message);familyCollections(r,{replace:true});toast("Family collection created.");};
+$("#family-create").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button[type="submit"],button:not([type])');if(b.disabled)return;b.disabled=true;b.textContent="Creating…";const name=String(new FormData(e.target).get("name")||"").trim();try{if(!name)throw Error("Enter a collection name.");const {error}=await db.from("fk_family_collections").insert({name});if(error)throw error;await familyCollections(r,{replace:true});toast("Family collection created.");}catch(error){toast(error.message);b.disabled=false;b.textContent="Create";}};
 $$("[data-family-open]").forEach(b=>b.onclick=()=>openRecipe(recipes.find(x=>x.id===b.dataset.familyOpen)));
 $$("[data-family-add]").forEach(b=>b.onclick=async()=>{const {error}=await db.from("fk_family_collection_recipes").insert({collection_id:b.dataset.familyAdd,recipe_id:r.id});if(error)return toast(error.message);toast("Added to family collection");familyCollections(r,{replace:true});});
 }
@@ -703,29 +703,20 @@ function account({root=true}={}) {
     const button=e.target.querySelector('[type="submit"]');if(button.disabled)return;
     button.disabled=true;button.textContent="Signing in…";
     const f = new FormData(e.target);
-    const { error } = await db.auth.signInWithPassword({
-      email: f.get("email"),
-      password: f.get("password"),
-    });
-    if (error) {
-      $("#auth-message").textContent = error.message;
-      button.disabled=false;button.textContent="Sign in";
-      return;
-    }
-    await loadUser();
-    render();
-    closeAll();
-    toast("Welcome back to the kitchen!");
+    try{
+      const {error}=await db.auth.signInWithPassword({email:f.get("email"),password:f.get("password")});
+      if(error)throw error;
+      await loadUser();render();closeAll();toast("Welcome back to the kitchen!");
+    }catch(error){$("#auth-message").textContent=error.message||"Could not sign in.";button.disabled=false;button.textContent="Sign in";}
   };
   $("#reset").onclick = async () => {
-    const email = $("#auth").email;
-    if (!email.reportValidity()) return;
-    const { error } = await db.auth.resetPasswordForEmail(email.value, {
-      redirectTo: location.origin + location.pathname,
-    });
-    $("#auth-message").textContent = error
-      ? error.message
-      : "Check your email for a password reset link.";
+    const form=$("#auth"),email=form.elements.namedItem("email"),button=$("#reset");
+    if(!email.reportValidity()||button.disabled)return;
+    button.disabled=true;button.textContent="Sending…";
+    try{
+      const {error}=await db.auth.resetPasswordForEmail(email.value,{redirectTo:location.origin+location.pathname});
+      $("#auth-message").textContent=error?error.message:"Check your email for a password reset link.";
+    }catch(error){$("#auth-message").textContent=error.message||"Could not send reset email.";}finally{button.disabled=false;button.textContent="Forgot password?";}
   };
 }
 $("#account").onclick = () => account({root:true});
@@ -827,24 +818,32 @@ async function manageMembers() {
  };
  show('<h2 id="dialog-title">Manage family</h2><p class="muted">Editors can invite members, change access and manage family profiles. Owner access is protected.</p><form id="member-form" class="form member-invite"><label>Member email<input name="email" type="email" required autocomplete="off"></label><label>Name (optional)<input name="display_name" maxlength="120" placeholder="They can fill this out later"></label><button type="submit" class="primary">Add member & generate link</button></form><div id="invite-result" role="status" aria-live="polite"></div><div class="member-list">'+named.map(memberRow).join("")+'</div><details class="pending-members"><summary>Profiles awaiting setup ('+pending.length+')</summary><p class="muted">These members will appear in the family directory after adding their first name.</p><div class="member-list">'+pending.map(memberRow).join("")+'</div></details>');
  const result=$("#invite-result");
- function displayLink(link,message){
-  result.innerHTML=link?'<p class="notice">'+esc(message||"Share this one-use private link promptly; it will expire. Do not post it publicly.")+'</p><label>Private magic link<input id="invite-link" readonly value="'+esc(link)+'"></label><div class="actions"><button id="copy-invite" class="secondary">Copy link</button><button id="send-invite" class="secondary">Send by email</button></div>':'<p class="notice">'+esc(message||"Member updated")+'</p>';
-  $("#copy-invite")?.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(link);toast("Invitation link copied");}catch{toast("Select the link above to copy it.");}});
-  $("#send-invite")?.addEventListener("click",()=>{location.href="mailto:?subject="+encodeURIComponent("You're invited to The Family Kitchen")+"&body="+encodeURIComponent("Here is your private Family Kitchen sign-in link:\n"+link+"\n\nPlease keep this link private.");});
+ function displayLink(link,message,email=""){
+  const scope=result.querySelector(".invite-result-card");
+  if(scope)scope.remove();
+  if(!link){result.textContent=message||"Member updated.";return;}
+  const emailLabel=email?'<p class="muted">For: '+esc(email)+'</p>':"";
+  result.innerHTML='<div class="invite-result-card"><p class="notice">'+esc(message||"Share this private, one-use link promptly. Never post it publicly.")+'</p>'+emailLabel+'<label>Private sign-in link<input id="invite-link" type="text" readonly autocomplete="off" value="'+esc(link)+'"></label><div class="actions"><button type="button" id="copy-invite" class="secondary">Copy link</button><button type="button" id="send-invite" class="secondary">Send by email</button></div><p id="invite-copy-status" role="status" aria-live="polite"></p></div>';
+  const copy=$("#copy-invite"),status=$("#invite-copy-status");
+  copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(link);status.textContent="Link copied to clipboard.";copy.textContent="Copied!";}
+   catch{const input=$("#invite-link");input.focus();input.select();status.textContent="Copy the selected link using your device's Copy command.";}
+  };
+  $("#send-invite").onclick=()=>{location.href="mailto:"+encodeURIComponent(email)+"?subject="+encodeURIComponent("Your Family Kitchen sign-in link")+"&body="+encodeURIComponent("Here is your private Family Kitchen sign-in link:\\n"+link+"\\n\\nPlease keep this link private.");};
  }
  async function invite(email,name=""){
   const {data,error}=await db.functions.invoke("fk-invite",{body:{email,display_name:name}});
   if(error||data?.error)throw Error(data?.error||error.message);
-  displayLink(data?.link,data?.message);
+  displayLink(data?.link,data?.message,email);
   return data;
  }
  $("#member-form").onsubmit=async e=>{
-  e.preventDefault();const b=e.target.querySelector('button[type="submit"]');b.disabled=true;
+  e.preventDefault();const b=e.target.querySelector('button[type="submit"]');if(b.disabled)return;b.disabled=true;b.textContent="Generating…";
   try{
    const email=e.target.elements.namedItem("email").value.trim().toLowerCase();
    const name=e.target.elements.namedItem("display_name").value.trim();
    await invite(email,name);toast("Invitation generated");await family.load();
-  }catch(error){toast(error.message);}finally{b.disabled=false;}
+  }catch(error){toast(error.message);}finally{b.disabled=false;b.textContent="Add member & generate link";}
  };
  document.querySelectorAll("[data-member-role]").forEach(el=>el.onchange=async()=>{
   const email=el.dataset.memberRole,previous=el.value==="editor"?"member":"editor";
@@ -1103,13 +1102,11 @@ db.auth.onAuthStateChange((event) => {
         '<h2 id="dialog-title">Choose a new password</h2><form id="password-form" class="form"><label>New password<input name="password" type="password" minlength="8" required autocomplete="new-password"></label><button class="primary">Save password</button></form>',
       );
       $("#password-form").onsubmit = async (e) => {
-        e.preventDefault();
-        const { error } = await db.auth.updateUser({
-          password: e.target.password.value,
-        });
-        if (error) return toast(error.message);
-        closeAll();
-        toast("Password updated");
+        e.preventDefault();const form=e.target,button=form.querySelector('[type="submit"]');if(button.disabled)return;
+        button.disabled=true;button.textContent="Saving…";
+        try{const {error}=await db.auth.updateUser({password:form.elements.namedItem("password").value});
+          if(error)throw error;closeAll();toast("Password updated");
+        }catch(error){toast(error.message||"Could not update password");button.disabled=false;button.textContent="Save password";}
       };
     }, 0);
 });
@@ -1143,12 +1140,10 @@ async function acceptInvite() {
     '<h2 id="dialog-title">Welcome to Family Kitchen</h2><p>Choose your password to finish setting up your account.</p><form id="set-password" class="form"><label>Password<input type="password" name="password" required minlength="8" autocomplete="new-password"></label><button class="primary">Save password</button></form>',
   );
   $("#set-password").onsubmit = async (e) => {
-    e.preventDefault();
-    const { error } = await db.auth.updateUser({
-      password: e.target.password.value,
-    });
-    if (error) return toast(error.message);
-    closeAll();
-    toast("Your kitchen is ready!");
+    e.preventDefault();const form=e.target,button=form.querySelector('[type="submit"]');if(button.disabled)return;
+    button.disabled=true;button.textContent="Saving…";
+    try{const {error}=await db.auth.updateUser({password:form.elements.namedItem("password").value});
+      if(error)throw error;closeAll();toast("Your kitchen is ready!");
+    }catch(error){toast(error.message||"Could not set password");button.disabled=false;button.textContent="Save password";}
   };
 }
